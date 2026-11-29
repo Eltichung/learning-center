@@ -885,6 +885,12 @@ class TeacherController extends Controller
         }
         $total = $rows->whereIn('status', StudentSession::BILLABLE)->sum('price');
 
+        // Tiền ĐÃ CHỐT của buổi (snapshot lúc điểm danh) — dùng cho cảnh báo khi hoàn tác.
+        // Khác $total ở trên: $total tính theo đơn giá hiện tại, số này là tiền thật đã ghi sổ.
+        $chargedTotal = $session
+            ? (int) StudentSession::where('class_session_id', $session->id)->sum('amount')
+            : 0;
+
         // Buổi nghỉ chưa được xếp bù (dùng cho modal "+ Tạo buổi thủ công" khi chọn type=makeup)
         $pendingOffs = collect();
         if ($class) {
@@ -901,7 +907,7 @@ class TeacherController extends Controller
         $commentTemplates = CommentTemplate::usableBy($tid)->orderBy('sort')->orderBy('id')->get();
 
         return compact(
-            'classList', 'class', 'sessions', 'session', 'rows', 'total',
+            'classList', 'class', 'sessions', 'session', 'rows', 'total', 'chargedTotal',
             'weekStart', 'weekEnd', 'weekLabel', 'logs', 'pendingOffs',
             'commentTypes', 'commentTemplates'
         );
@@ -967,6 +973,58 @@ class TeacherController extends Controller
         );
     }
 
+    /**
+     * Hoàn tác điểm danh: xoá toàn bộ bản ghi điểm danh của buổi + bỏ dấu đã điểm danh.
+     * Dùng khi giáo viên lỡ điểm danh nhầm buổi — sau khi hoàn tác mới báo nghỉ / xoá buổi được.
+     * Tiền của buổi này bị gỡ khỏi công nợ; các lần đã đóng tiền KHÔNG bị ảnh hưởng.
+     */
+    public function resetAttendance(Request $request, int $sessionId)
+    {
+        $tid = $this->tid();
+        $session = ClassSession::whereHas('classroom', fn ($q) => $q->where('teacher_id', $tid))
+            ->findOrFail($sessionId);
+
+        $redirectUrl = route('teacher.attendance', [
+            'class_id' => $session->class_id,
+            'week' => Carbon::parse($session->date)->startOfWeek()->toDateString(),
+            'session_id' => $session->id,
+        ]);
+
+        if (! $session->attendance_submitted_at) {
+            return $this->respondError($request, 'reset', 'Buổi này chưa điểm danh nên không có gì để hoàn tác.', $redirectUrl);
+        }
+
+        // Snapshot trước khi xoá để còn lần theo trong lịch sử
+        $rows = StudentSession::where('class_session_id', $session->id)->get();
+        $snapshot = $rows->map(fn ($r) => [
+            'student_id' => (int) $r->student_id,
+            'status' => $r->status,
+            'amount' => (int) $r->amount,
+        ])->all();
+        $totalAmount = (int) $rows->sum('amount');
+
+        DB::transaction(function () use ($session, $tid, $snapshot, $totalAmount) {
+            StudentSession::where('class_session_id', $session->id)->delete();
+            $session->update(['attendance_submitted_at' => null]);
+
+            AttendanceLog::create([
+                'class_session_id' => $session->id,
+                'user_id' => $tid,
+                'action' => 'reset',
+                'present_count' => 0,
+                'total_amount' => $totalAmount,
+                'snapshot' => $snapshot,
+            ]);
+        });
+
+        return $this->respondOk(
+            $request,
+            'Đã hoàn tác điểm danh buổi ' . Carbon::parse($session->date)->format('d/m/Y')
+                . ' — đã gỡ ' . \App\Support\Money::vnd($totalAmount) . ' khỏi công nợ. Giờ có thể báo nghỉ hoặc điểm danh lại.',
+            $redirectUrl
+        );
+    }
+
     /** Báo cả lớp nghỉ một buổi: chuyển type=off (không tính tiền), tuỳ chọn tạo buổi học bù */
     public function markSessionOff(Request $request, int $sessionId)
     {
@@ -982,7 +1040,7 @@ class TeacherController extends Controller
 
         // Đã điểm danh thì không cho báo nghỉ — phải bỏ điểm danh trước (tránh sai lệch tiền đã chốt)
         if ($session->attendance_submitted_at) {
-            return $this->respondError($request, 'off', 'Buổi này đã điểm danh nên không thể báo nghỉ.', $redirectUrl);
+            return $this->respondError($request, 'off', 'Buổi này đã điểm danh — bấm "Hoàn tác điểm danh" trước rồi mới báo nghỉ được.', $redirectUrl);
         }
         if ($session->type === 'off') {
             return $this->respondError($request, 'off', 'Buổi này đã là buổi nghỉ.', $redirectUrl);
@@ -1087,7 +1145,7 @@ class TeacherController extends Controller
         ]);
 
         if ($session->attendance_submitted_at) {
-            return $this->respondError($request, 'delete', 'Buổi này đã điểm danh — bỏ điểm danh trước khi xóa.', $redirectUrl);
+            return $this->respondError($request, 'delete', 'Buổi này đã điểm danh — bấm "Hoàn tác điểm danh" trước rồi mới xóa được.', $redirectUrl);
         }
 
         $date = Carbon::parse($session->date)->format('d/m/Y');

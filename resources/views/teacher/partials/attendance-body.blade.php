@@ -11,7 +11,12 @@
   <div style="display:flex;gap:8px;align-items:center">
     @if ($session && ! $session->trashed() && $session->type !== 'off')
       @if ($session->attendance_submitted_at)
-        <span class="r" style="font-size:12.5px;color:var(--muted)" title="Bỏ điểm danh trước nếu muốn báo nghỉ">Đã điểm danh — không thể báo nghỉ</span>
+        <form method="POST" action="{{ route('teacher.attendance.reset', ['session' => $session->id], false) }}"
+              data-confirm="Hoàn tác điểm danh buổi {{ \Illuminate\Support\Carbon::parse($session->date)->format('d/m/Y') }}? Toàn bộ điểm danh của buổi này sẽ bị xoá và {{ \App\Support\Money::vnd($chargedTotal ?? 0) }} được gỡ khỏi công nợ. Các lần đã đóng tiền không bị ảnh hưởng."
+              style="display:inline;margin:0">
+          @csrf
+          <button type="submit" class="btn ghost" title="Dùng khi điểm danh nhầm — hoàn tác xong mới báo nghỉ hoặc xoá buổi được">↩ Hoàn tác điểm danh</button>
+        </form>
       @else
         <button type="button" class="btn ghost" onclick="openOffModal('{{ \Illuminate\Support\Carbon::parse($session->date)->format('d/m/Y') }}')">🔴 Báo cả lớp nghỉ</button>
       @endif
@@ -211,9 +216,20 @@
             @forelse ($logs as $lg)
               <div class="prow">
                 <div>{{ $lg->created_at->format('H:i · d/m/Y') }}
-                  <div class="r">{{ $lg->present_count }} buổi · {{ \App\Support\Money::vnd($lg->total_amount) }}{{ $lg->user?->name ? ' · ' . $lg->user->name : '' }}</div>
+                  <div class="r">
+                    @if ($lg->action === 'reset')
+                      gỡ {{ \App\Support\Money::vnd($lg->total_amount) }} khỏi công nợ
+                    @else
+                      {{ $lg->present_count }} buổi · {{ \App\Support\Money::vnd($lg->total_amount) }}
+                    @endif
+                    {{ $lg->user?->name ? ' · ' . $lg->user->name : '' }}
+                  </div>
                 </div>
-                @if ($lg->action === 'submit')<span class="chip g">Lần đầu</span>@else<span class="chip a">Cập nhật</span>@endif
+                @switch ($lg->action)
+                  @case('submit')<span class="chip g">Lần đầu</span>@break
+                  @case('reset')<span class="chip n">Hoàn tác</span>@break
+                  @default<span class="chip a">Cập nhật</span>
+                @endswitch
               </div>
             @empty
               <div class="r" style="padding:10px 0">Chưa điểm danh lần nào.</div>

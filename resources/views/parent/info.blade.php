@@ -35,6 +35,13 @@
       <div class="fee-cur-hint"><span>📅 {{ $feeCurrentLabel }} đang diễn ra</span><span>xem chi tiết ↓</span></div>
     @endif
 
+    {{-- Đã chốt sớm cuối tháng nhưng còn buổi chưa học → báo trước là số tiền còn có thể tăng --}}
+    @if (($feeClosedEarly ?? false) && ($feePendingSessions ?? 0) > 0)
+      <div class="fee-pending-note">
+        ⏳ {{ $feeCurrentLabel }} còn <b>{{ $feePendingSessions }} buổi</b> chưa diễn ra — số tiền có thể thay đổi.
+      </div>
+    @endif
+
     <div class="fee-actions">
       @if ($qrUrl && $feePrevOwed > 0)
         <button type="button" class="due-qr-btn" onclick="openTeacherQr()">💳 Chuyển khoản</button>
@@ -205,6 +212,9 @@
   .fee-prev-row.total b{font-size:17px}
   .fee-prev-ok{font-size:14.5px;font-weight:700;color:var(--green);margin-top:4px}
   .fee-cur-hint{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);border-top:1px dashed #e7d3cc;margin-top:10px;padding-top:9px}
+  /* Chốt sớm cuối tháng nhưng còn buổi chưa học → tiền còn có thể tăng */
+  .fee-pending-note{font-size:12px;line-height:1.5;color:#8a5a00;background:#fff7e6;border:1px solid #f0d9a8;border-radius:9px;padding:7px 10px;margin-top:10px}
+  .fee-pending-note b{font-weight:700}
   /* Dòng phụ: số buổi đã học + log phát sinh mới nhất */
   .fee-subline{font-size:12px;color:var(--ink);margin-top:6px;line-height:1.5}
   .fee-subline b{font-weight:700}
