@@ -27,3 +27,6 @@ _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# Cấu hình môi trường / chứa secret — không commit
+RENDER_ENV.md

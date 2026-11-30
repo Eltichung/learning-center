@@ -153,7 +153,7 @@ function initSearchSelect(root){
   function render(items){
     if (!items || !items.length){ list.innerHTML = '<div class="ssel-empty">Không có kết quả</div>'; }
     else list.innerHTML = items.map(it =>
-      '<div class="ssel-opt" data-id="'+it.id+'" data-label="'+String(it.label).replace(/"/g,'&quot;')+'">'+it.label+'</div>'
+      '<div class="ssel-opt" data-id="'+cmtEsc(it.id)+'" data-label="'+cmtEsc(it.label)+'">'+cmtEsc(it.label)+'</div>'
     ).join('');
     list.classList.add('show');
   }

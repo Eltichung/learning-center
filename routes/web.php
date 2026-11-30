@@ -46,8 +46,11 @@ Route::get('/manifest.json', function () {
 /* ---------------- Xác thực (khách chưa đăng nhập) ---------------- */
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('teacher.login');
-    Route::post('/login', [AuthController::class, 'login']);
-    // /register bị ẩn: chỉ admin tạo tài khoản trong /admin/users/create
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+
+    // Đăng ký tài khoản tự do (self-service). Throttle chống tạo tài khoản hàng loạt.
+    Route::get('/register', [AuthController::class, 'showRegister'])->name('teacher.register');
+    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:6,10');
 });
 
 Route::post('/logout', [AuthController::class, 'logout'])

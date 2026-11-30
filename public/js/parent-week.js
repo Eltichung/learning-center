@@ -25,6 +25,8 @@ const WEEKS = (window.LT_WEEKS && window.LT_WEEKS.length) ? window.LT_WEEKS : DE
 const PRICE_K = window.LT_PRICE_K || 120;          // đơn giá/buổi (nghìn đồng)
 let wIdx = (typeof window.LT_WEEK_INDEX === 'number') ? window.LT_WEEK_INDEX : 1;
 
+/* Escape HTML — chống XSS khi ghép chuỗi vào innerHTML (vd tên lớp do GV nhập) */
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 /* Chuẩn hoá st cũ (string|null) và mới (array|null) về array */
 function stArr(v){ return v == null ? [] : (Array.isArray(v) ? v : [v]); }
 /* Priority chọn màu ô khi có nhiều ca: vắng nổi trước, rồi nghỉ/lễ, rồi học, cuối là sắp học */
@@ -80,7 +82,7 @@ function renderHistory(){
   document.getElementById('wprev').disabled = (wIdx <= 0);
   document.getElementById('wnext').disabled = (wIdx >= WEEKS.length - 1);
 
-  const subj = w.subj || 'Buổi học';
+  const subj = esc(w.subj || 'Buổi học');
   let det='', np=0, no=0, nbAbsent=0, nbExcused=0;
   w.days.forEach(function(d,i){
     const arr = stArr(w.st[i]); if(!arr.length) return;

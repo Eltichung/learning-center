@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Plan;
+use App\Models\Subscription;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rules\Password;
 
 class AuthController extends Controller
@@ -63,18 +66,32 @@ class AuthController extends Controller
         $data = $request->validate([
             'name'     => ['required', 'string', 'max:255'],
             'email'    => ['required', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'confirmed', Password::min(6)],
+            'password' => ['required', 'confirmed', Password::min(8)],
         ]);
 
-        $user = User::create([
-            'name'     => $data['name'],
-            'email'    => $data['email'],
-            'password' => $data['password'], // tự hash nhờ cast 'hashed'
-            'role'     => 'owner',
-            'status'   => 'active',
-        ]);
+        $user = null;
+        DB::transaction(function () use ($data, &$user) {
+            $user = User::create([
+                'name'     => $data['name'],
+                'email'    => $data['email'],
+                'password' => $data['password'], // tự hash nhờ cast 'hashed'
+                'role'     => 'owner',           // luôn là owner — không nhận role từ input
+                'status'   => 'active',
+            ]);
+            $user->update(['tenant_id' => $user->id]);
 
-        $user->update(['tenant_id' => $user->id]);
+            // Gói dùng thử 2 tháng — giống tài khoản do admin tạo (giữ đúng mô hình trial).
+            $trial = Plan::where('slug', 'trial')->first();
+            if ($trial) {
+                Subscription::create([
+                    'tenant_id'          => $user->id,
+                    'plan_id'            => $trial->id,
+                    'status'             => 'trial',
+                    'started_at'         => now()->toDateString(),
+                    'current_period_end' => now()->addMonths(2)->toDateString(),
+                ]);
+            }
+        });
 
         Auth::login($user);
         $request->session()->regenerate();

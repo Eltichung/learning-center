@@ -26,8 +26,8 @@
       <input type="email" name="email" value="{{ old('email') }}">
     </div>
     <div class="field">
-      <label>Mật khẩu</label>
-      <input type="password" name="password" value="">
+      <label>Mật khẩu <span style="color:var(--muted);font-weight:400;font-size:11.5px">(tối thiểu 8 ký tự)</span></label>
+      <input type="password" name="password" value="" minlength="8" autocomplete="new-password">
     </div>
     <div class="field">
       <label>Nhập lại mật khẩu</label>
