@@ -26,6 +26,14 @@
       <input type="email" name="email" value="{{ old('email') }}">
     </div>
     <div class="field">
+      <label>Số điện thoại (Zalo) <span style="color:var(--red)">*</span></label>
+      <input type="tel" name="phone" value="{{ old('phone') }}" inputmode="tel" autocomplete="tel" placeholder="VD: 0912 345 678" required>
+      <div class="reg-note">
+        📞 <b>Vui lòng nhập đúng số điện thoại đang dùng Zalo.</b>
+        Đội ngũ hỗ trợ sẽ liên hệ qua Zalo để hướng dẫn sử dụng, kích hoạt / gia hạn gói và hỗ trợ khi bạn gặp sự cố.
+      </div>
+    </div>
+    <div class="field">
       <label>Mật khẩu <span style="color:var(--muted);font-weight:400;font-size:11.5px">(tối thiểu 8 ký tự)</span></label>
       <input type="password" name="password" value="" minlength="8" autocomplete="new-password">
     </div>

@@ -2,7 +2,12 @@
 @section('title','Lớp học — LớpThêm')
 
 @section('content')
-<div class="pagehead"><div><h1>Lớp học</h1><p>{{ $activeCount }} lớp đang hoạt động</p></div><button class="btn primary" type="button" onclick="newClass()">+ Tạo lớp mới</button></div>
+<div class="pagehead"><div><h1>Lớp học</h1><p>{{ $activeCount }} lớp đang hoạt động</p></div>
+  <div class="pagehead-actions">
+    <a class="btn ghost" href="{{ route('teacher.students.import') }}">⬆ Import CSV</a>
+    <button class="btn primary" type="button" onclick="newClass()">+ Tạo lớp mới</button>
+  </div>
+</div>
 
 <form class="filterbar" method="GET" action="{{ route('teacher.classes') }}" data-refetch="#classes-list">
   <select name="grade" onchange="this.form.requestSubmit()">

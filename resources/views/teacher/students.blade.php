@@ -3,7 +3,12 @@
 @use('App\Support\Money')
 
 @section('content')
-<div class="pagehead"><div><h1>Học sinh</h1><p>{{ $students->total() }} học sinh</p></div><button class="btn primary" type="button" onclick="openModal('m-student')">+ Thêm học sinh</button></div>
+<div class="pagehead"><div><h1>Học sinh</h1><p>{{ $students->total() }} học sinh</p></div>
+  <div class="pagehead-actions">
+    <a class="btn ghost" href="{{ route('teacher.students.import') }}">⬆ Import CSV</a>
+    <button class="btn primary" type="button" onclick="openModal('m-student')">+ Thêm học sinh</button>
+  </div>
+</div>
 
 <form class="filterbar" method="GET" action="{{ route('teacher.students') }}" data-refetch="#students-list">
   <select name="class_id" onchange="this.form.requestSubmit()">

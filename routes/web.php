@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\FeedbackController;
 use App\Http\Controllers\LookupController;
 use App\Http\Controllers\TeacherController;
 use Illuminate\Support\Facades\Route;
@@ -75,6 +76,11 @@ Route::middleware(['auth', 'active.sub'])->group(function () {
     Route::get('/students', [TeacherController::class, 'students'])->name('teacher.students');
     Route::get('/students/partial', [TeacherController::class, 'studentsPartial'])->name('teacher.students.partial');
     Route::post('/students', [TeacherController::class, 'storeStudent'])->name('teacher.students.store');
+    // Import học sinh từ CSV — đặt TRƯỚC /students/{id} để '{id}' không bắt nhầm chữ 'import'
+    Route::get('/students/import', [TeacherController::class, 'importStudentsForm'])->name('teacher.students.import');
+    Route::get('/students/import/template', [TeacherController::class, 'importStudentsTemplate'])->name('teacher.students.import.template');
+    Route::post('/students/import/preview', [TeacherController::class, 'importStudentsPreview'])->name('teacher.students.import.preview');
+    Route::post('/students/import', [TeacherController::class, 'importStudentsStore'])->name('teacher.students.import.store');
     Route::put('/students/{id}', [TeacherController::class, 'updateStudent'])->name('teacher.students.update');
     Route::put('/students/{id}/status', [TeacherController::class, 'toggleStudentStatus'])->name('teacher.students.toggleStatus');
     Route::put('/students/{id}/show-fees', [TeacherController::class, 'toggleShowFees'])->name('teacher.students.toggleShowFees');
@@ -134,6 +140,12 @@ Route::middleware('auth')->group(function () {
     Route::get('/settings/backup/download', [TeacherController::class, 'exportBackup'])->name('teacher.settings.backup.download');
 });
 
+/* ---------------- Góp ý — chỉ cần đăng nhập (GV hết hạn gói vẫn góp ý được) ---------------- */
+Route::middleware('auth')->group(function () {
+    Route::get('/feedback', [FeedbackController::class, 'create'])->name('feedback.create');
+    Route::post('/feedback', [FeedbackController::class, 'store'])->middleware('throttle:5,10')->name('feedback.store');
+});
+
 /* ---------------- Mua gói (billing) — luôn cho vào, không cần active.sub ---------------- */
 Route::middleware('auth')->prefix('billing')->name('billing.')->group(function () {
     Route::get('/', [\App\Http\Controllers\BillingController::class, 'index'])->name('index');
@@ -160,6 +172,10 @@ Route::middleware(['auth', 'can:admin'])->prefix('admin')->name('admin.')->group
     Route::get('/payments', [AdminController::class, 'payments'])->name('payments');
     Route::post('/payments/{id}/approve', [AdminController::class, 'approvePayment'])->name('payment.approve');
     Route::post('/payments/{id}/reject', [AdminController::class, 'rejectPayment'])->name('payment.reject');
+
+    // Góp ý của người dùng
+    Route::get('/feedback', [AdminController::class, 'feedback'])->name('feedback');
+    Route::post('/feedback/{id}/resolve', [AdminController::class, 'resolveFeedback'])->name('feedback.resolve');
 });
 
 /* ---------------- Khu phụ huynh (công khai) ---------------- */

@@ -21,14 +21,15 @@
     </div>
 @endauth
     <div class="cards">
-  <div class="card"><div class="lbl">Lớp đang dạy</div><div class="val">{{ $classesActive }}</div><div class="sub">{{ $studentsCount }} học sinh</div></div>
-  <div class="card"><div class="lbl">Buổi hôm nay</div><div class="val">{{ $todayClasses->count() }}</div><div class="sub">{{ $notDoneToday }} chưa điểm danh</div></div>
+  <div class="card">@include('partials.hint', ['text' => "Số lớp đang ở trạng thái Hoạt động (không tính lớp Tạm dừng).\nDòng dưới: tổng số học sinh trong danh sách của bạn, gồm cả học sinh đã ngừng học."])<div class="lbl">Lớp đang dạy</div><div class="val">{{ $classesActive }}</div><div class="sub">{{ $studentsCount }} học sinh</div></div>
+  <div class="card">@include('partials.hint', ['text' => "Số ca học hôm nay của các lớp đang hoạt động — theo lịch cố định, cộng thêm buổi bù / buổi thêm đặt vào hôm nay.\nDòng dưới: số ca chưa điểm danh (không tính ca đã báo nghỉ)."])<div class="lbl">Buổi hôm nay</div><div class="val">{{ $todayClasses->count() }}</div><div class="sub">{{ $notDoneToday }} chưa điểm danh</div></div>
 
   <div class="card money-card" data-money-key="revenue">
     <button type="button" class="card-eye" onclick="toggleMoneyCard(this)" aria-label="Ẩn/Hiện doanh thu">
       <svg class="eye-on" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
       <svg class="eye-off" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 0 0 4.24 4.24"/><path d="M10.73 5.08A11 11 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
     </button>
+    @include('partials.hint', ['text' => "Tổng học phí phát sinh trong tháng ".now()->month." theo các buổi đã điểm danh: có mặt, học bù và vắng không phép đều tính tiền; vắng có phép và buổi nghỉ thì không.\nĐây là tiền ĐÁNG THU, chưa phải tiền đã nhận — tiền đã nhận xem ở “Học phí & công nợ”.\nBấm 👁 để ẩn/hiện số tiền."])
     <div class="lbl">Doanh thu tháng {{ now()->month }}</div>
     <div class="val green"><span class="money-real">{{ Money::short($revenueMonth) }}</span><span class="money-mask">••••••</span></div>
     <div class="sub">Tổng tiền đã tính theo buổi</div>
@@ -39,6 +40,7 @@
       <svg class="eye-on" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
       <svg class="eye-off" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 0 0 4.24 4.24"/><path d="M10.73 5.08A11 11 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
     </button>
+    @include('partials.hint', ['text' => "Tổng tiền học sinh còn thiếu tính đến hôm nay = toàn bộ học phí đã phát sinh − toàn bộ tiền đã đóng (cộng dồn mọi tháng), chỉ cộng các em đang thiếu; em đóng dư không bị trừ vào.\nDòng dưới: số học sinh đang nợ.\nBấm 👁 để ẩn/hiện số tiền."])
     <div class="lbl">Đang nợ học phí</div>
     <div class="val red"><span class="money-real">{{ Money::short($debtTotal) }}</span><span class="money-mask">••••••</span></div>
     <div class="sub"><span class="money-real">{{ $debtorCount }} học sinh</span><span class="money-mask">•• học sinh</span></div>

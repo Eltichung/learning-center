@@ -63,10 +63,23 @@ class AuthController extends Controller
 
     public function register(Request $request)
     {
+        // Chuẩn hoá SĐT trước khi validate: bỏ khoảng trắng/dấu chấm/gạch, +84 / 84 → 0.
+        $phone = preg_replace('/[^\d+]/', '', (string) $request->input('phone'));
+        if (str_starts_with($phone, '+84')) {
+            $phone = '0' . substr($phone, 3);
+        } elseif (str_starts_with($phone, '84') && strlen($phone) === 11) {
+            $phone = '0' . substr($phone, 2);
+        }
+        $request->merge(['phone' => $phone]);
+
         $data = $request->validate([
             'name'     => ['required', 'string', 'max:255'],
             'email'    => ['required', 'email', 'max:255', 'unique:users,email'],
+            'phone'    => ['required', 'regex:/^0\d{9}$/'],
             'password' => ['required', 'confirmed', Password::min(8)],
+        ], [
+            'phone.required' => 'Vui lòng nhập số điện thoại (Zalo) để đội ngũ hỗ trợ liên hệ.',
+            'phone.regex'    => 'Số điện thoại không hợp lệ — nhập đủ 10 số, VD: 0912 345 678.',
         ]);
 
         $user = null;
@@ -74,6 +87,7 @@ class AuthController extends Controller
             $user = User::create([
                 'name'     => $data['name'],
                 'email'    => $data['email'],
+                'phone'    => $data['phone'],
                 'password' => $data['password'], // tự hash nhờ cast 'hashed'
                 'role'     => 'owner',           // luôn là owner — không nhận role từ input
                 'status'   => 'active',

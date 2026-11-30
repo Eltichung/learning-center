@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Classroom;
+use App\Models\Feedback;
 use App\Models\Plan;
 use App\Models\PlanOrder;
 use App\Models\Student;
@@ -265,5 +266,41 @@ class AdminController extends Controller
         ]);
 
         return $this->respondOk($request, 'Đã từ chối đơn '.$order->code.'.');
+    }
+
+    /* ===================== Góp ý của người dùng ===================== */
+    public function feedback(Request $request)
+    {
+        $status = (string) $request->get('status', 'new');
+        $category = (string) $request->get('category', '');
+
+        $q = Feedback::with('user')->latest('id');
+        if (array_key_exists($status, Feedback::STATUSES)) {
+            $q->where('status', $status);
+        }
+        if (array_key_exists($category, Feedback::CATEGORIES)) {
+            $q->where('category', $category);
+        }
+        $items = $q->paginate(20)->withPath(route('admin.feedback'))->appends($request->query());
+
+        $newCount = Feedback::where('status', 'new')->count();
+
+        // ajax(): ajaxFilterGet thay toàn bộ query của data-partial-url (làm mất ?partial=1) khi đổi bộ lọc.
+        return ($request->boolean('partial') || $request->ajax())
+            ? view('admin.partials.feedback-list', compact('items'))
+            : view('admin.feedback', compact('items', 'status', 'category', 'newCount'));
+    }
+
+    /** Đánh dấu đã xử lý / mở lại góp ý. */
+    public function resolveFeedback(Request $request, int $id)
+    {
+        $fb = Feedback::findOrFail($id);
+        $resolve = $fb->status !== 'resolved';
+        $fb->update([
+            'status' => $resolve ? 'resolved' : 'new',
+            'resolved_at' => $resolve ? now() : null,
+        ]);
+
+        return $this->respondOk($request, $resolve ? 'Đã đánh dấu đã xử lý.' : 'Đã mở lại góp ý.');
     }
 }

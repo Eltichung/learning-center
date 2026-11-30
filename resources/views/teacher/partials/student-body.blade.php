@@ -51,7 +51,7 @@
     </form>
   </div>
   <div>
-    <div class="panel"><div class="ph"><h3>Công nợ</h3></div><div class="pb" style="padding:16px">
+    <div class="panel"><div class="ph"><h3>Công nợ @include('partials.hint', ['inline' => true, 'text' => "Số tiền học sinh này còn thiếu tính đến hôm nay = toàn bộ học phí đã phát sinh (các buổi có mặt, học bù, vắng không phép) − toàn bộ tiền đã đóng.\nDòng dưới quy số tiền nợ ra số buổi, theo đơn giá thấp nhất của em (ước tính, làm tròn)."])</h3></div><div class="pb" style="padding:16px">
       @if ($balance > 0)
         <div style="font-size:28px;font-weight:800;color:var(--red)">−{{ Money::vnd($balance) }}</div>
         <div class="r" style="margin-top:4px">{{ $unpaidSessions }} buổi chưa đóng × {{ Money::vnd($primaryPrice) }}</div>

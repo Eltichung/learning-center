@@ -1803,6 +1803,362 @@ class TeacherController extends Controller
         return $this->respondOk($request, 'Đã thêm học sinh ' . $student->full_name . '.', route('teacher.student', $student->id));
     }
 
+    /* ===================== Import học sinh từ file CSV ===================== */
+    private const IMPORT_MAX_ROWS = 500;
+
+    /** Trang import (chọn lớp có sẵn / tạo lớp mới + upload CSV). ?partial=classes → chỉ trả ô chọn lớp. */
+    public function importStudentsForm(Request $request)
+    {
+        $classes = Classroom::where('teacher_id', $this->tid())
+            ->orderByDesc('id')->get(['id', 'name', 'status', 'default_price']);
+        $selectLatest = $request->boolean('select_latest');
+
+        return $request->get('partial') === 'classes'
+            ? view('teacher.partials.import-class-select', compact('classes', 'selectLatest'))
+            : view('teacher.students-import', compact('classes', 'selectLatest'));
+    }
+
+    /** File CSV mẫu (UTF-8 BOM, phân tách ';' — mở thẳng bằng Excel bản Việt). */
+    public function importStudentsTemplate()
+    {
+        $csv = Csv::toString(
+            ['Họ tên', 'SĐT phụ huynh', 'Mã HS', 'Giá/buổi'],
+            [
+                ['Nguyễn Văn An', '0912345678', 'nguyenan-lop9', 120000],
+                ['Trần Thị Bình', '0987654321', 'tranbinh-lop9', 150000],
+            ]
+        );
+
+        return response($csv, 200, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="mau-import-hoc-sinh.csv"',
+        ]);
+    }
+
+    /**
+     * Xem trước (AJAX, JSON). Nhận 1 trong 2:
+     *  - file CSV  → đọc + kiểm tra (lần đầu chọn file)
+     *  - rows_json → kiểm tra lại sau khi GV sửa trên bảng xem trước
+     * Không ghi gì vào DB.
+     */
+    public function importStudentsPreview(Request $request)
+    {
+        $tid = $this->tid();
+        $class = $request->filled('class_id')
+            ? Classroom::where('teacher_id', $tid)->find($request->integer('class_id'))
+            : null;
+
+        if ($request->hasFile('file')) {
+            $request->validate(['file' => ['file', 'mimes:csv,txt', 'max:2048']], [
+                'file.mimes' => 'File phải là định dạng .csv.',
+                'file.max' => 'File tối đa 2MB.',
+            ]);
+            $parsed = $this->parseStudentCsv($request->file('file')->getRealPath());
+            if (isset($parsed['error'])) {
+                return response()->json(['message' => $parsed['error'], 'errors' => ['file' => [$parsed['error']]]], 422);
+            }
+            $rows = $parsed['rows'];
+        } else {
+            $rows = $this->decodeImportRows($request->input('rows_json'));
+            if ($rows === null) {
+                $msg = 'Dữ liệu không hợp lệ (tối đa ' . self::IMPORT_MAX_ROWS . ' dòng).';
+                return response()->json(['message' => $msg, 'errors' => ['rows' => [$msg]]], 422);
+            }
+        }
+
+        return response()->json($this->checkImportRows($rows, $tid, $class) + [
+            'default_price' => $class ? (int) $class->default_price : null,
+        ]);
+    }
+
+    /** Xác nhận import: nhận các dòng đã xem trước/sửa (rows_json), kiểm tra lại lần cuối rồi mới ghi DB. */
+    public function importStudentsStore(Request $request)
+    {
+        $tid = $this->tid();
+        $request->validate([
+            'class_id' => ['required', 'integer'],
+            'rows_json' => ['required', 'string'],
+        ], [
+            'class_id.required' => 'Vui lòng chọn lớp (hoặc tạo lớp mới) để import học sinh vào.',
+            'rows_json.required' => 'Chưa có dữ liệu học sinh để import.',
+        ]);
+
+        $class = Classroom::where('teacher_id', $tid)->find($request->integer('class_id'));
+        if (! $class) {
+            return back()->withErrors(['class_id' => 'Lớp không hợp lệ.'])->withInput();
+        }
+        $rows = $this->decodeImportRows($request->input('rows_json'));
+        if ($rows === null) {
+            return back()->withErrors(['rows' => 'Dữ liệu không hợp lệ (tối đa ' . self::IMPORT_MAX_ROWS . ' dòng).']);
+        }
+
+        // Server là nguồn sự thật: kiểm tra lại toàn bộ (có thể đã có HS mới / gói đổi từ lúc xem trước).
+        $checked = $this->checkImportRows($rows, $tid, $class);
+        $valid = array_values(array_filter($checked['rows'], fn ($r) => $r['error'] === null));
+        $skipped = array_values(array_map(
+            fn ($r) => ['line' => $r['line'], 'name' => $r['name'], 'code' => $r['code'], 'reason' => $r['error']],
+            array_filter($checked['rows'], fn ($r) => $r['error'] !== null && ! $r['empty'])
+        ));
+
+        DB::transaction(function () use ($valid, $tid, $class) {
+            foreach ($valid as $v) {
+                $student = Student::create([
+                    'teacher_id' => $tid,
+                    'full_name' => $v['name'],
+                    'student_code' => $v['code'],
+                    'parent_phone' => $v['phone'],
+                    'status' => 'active',
+                ]);
+                ClassStudent::create([
+                    'student_id' => $student->id, 'class_id' => $class->id,
+                    'price_per_session' => $v['price_value'],
+                    'joined_at' => now(), 'status' => 'active',
+                ]);
+            }
+        });
+
+        $redirect = redirect()->route('teacher.students.import')
+            ->withInput(['class_id' => $class->id])
+            ->with('import_result', [
+                'class_id' => $class->id,
+                'class_name' => $class->name,
+                'created' => count($valid),
+                'skipped' => $skipped,
+                'limit_hit' => $checked['limit_hit'],
+            ]);
+
+        return count($valid) > 0
+            ? $redirect->with('ok', 'Đã thêm ' . count($valid) . ' học sinh vào lớp “' . $class->name . '”.')
+            : $redirect;
+    }
+
+    /** rows_json → [['name','phone','code','price'], ...] (chuỗi đã trim) hoặc null nếu sai định dạng / quá nhiều dòng. */
+    private function decodeImportRows(mixed $json): ?array
+    {
+        $data = is_string($json) ? json_decode($json, true) : null;
+        if (! is_array($data) || ! array_is_list($data) || count($data) > self::IMPORT_MAX_ROWS) {
+            return null;
+        }
+        $rows = [];
+        foreach ($data as $r) {
+            if (! is_array($r)) {
+                return null;
+            }
+            $rows[] = [
+                'name' => trim((string) ($r['name'] ?? '')),
+                'phone' => trim((string) ($r['phone'] ?? '')),
+                'code' => trim((string) ($r['code'] ?? '')),
+                'price' => trim((string) ($r['price'] ?? '')),
+            ];
+        }
+
+        return $rows;
+    }
+
+    /** Số học sinh còn được thêm theo gói (null = không giới hạn; admin bypass giống guardCanAddStudent). */
+    private function importRemaining(): ?int
+    {
+        $owner = $this->owner();
+        if (auth()->user()?->isSuperAdmin() || ! $owner) {
+            return null;
+        }
+        $plan = $owner->currentPlan();
+        if ($plan->isUnlimited('students')) {
+            return null;
+        }
+
+        return max(0, (int) ($plan->limits['students'] ?? 0) - (int) $owner->usage()['students']);
+    }
+
+    /**
+     * Kiểm tra từng dòng (dùng chung cho xem trước + xác nhận). Trả về:
+     *  rows[]: line (số thứ tự trên bảng), name, phone (đã chuẩn hoá nếu hợp lệ), code,
+     *          price (chuỗi cho ô nhập), price_value (số sẽ lưu), empty (dòng trống), error (null = hợp lệ)
+     *  valid, invalid, limit_hit, remaining
+     */
+    private function checkImportRows(array $rows, int $tid, ?Classroom $class): array
+    {
+        $remaining = $this->importRemaining();
+
+        // Mã tra cứu phụ huynh được tìm trên TOÀN hệ thống → chặn trùng với mọi GV, không chỉ của mình.
+        // Query cả mã gốc lẫn chữ thường → đúng với mọi collation (có/không phân biệt hoa thường).
+        $codes = array_map(fn ($r) => trim((string) ($r['code'] ?? '')), $rows);
+        $codes = array_values(array_unique(array_filter(array_merge($codes, array_map('mb_strtolower', $codes)), 'strlen')));
+        $taken = $codes
+            ? Student::whereIn('student_code', $codes)->get(['teacher_id', 'student_code'])
+                ->mapWithKeys(fn ($s) => [mb_strtolower($s->student_code) => (int) $s->teacher_id])
+            : collect();
+
+        $out = [];
+        $seen = [];      // mã đã gặp → số dòng
+        $okCount = 0;
+        $invalid = 0;
+        $limitHit = false;
+        foreach (array_values($rows) as $i => $r) {
+            $line = $i + 1;
+            $name = trim((string) ($r['name'] ?? ''));
+            $rawPhone = trim((string) ($r['phone'] ?? ''));
+            $code = trim((string) ($r['code'] ?? ''));
+            $rawPrice = trim((string) ($r['price'] ?? ''));
+
+            if ($name === '' && $rawPhone === '' && $code === '' && $rawPrice === '') {
+                $out[] = ['line' => $line, 'name' => '', 'phone' => '', 'code' => '', 'price' => '',
+                          'price_value' => null, 'empty' => true, 'error' => 'Dòng trống'];
+                continue;
+            }
+
+            $phone = $this->normalizeImportPhone($rawPhone);
+            $phoneOk = (bool) preg_match('/^\d{9,11}$/', $phone);
+            $price = $this->parseImportPrice($rawPrice);
+            $codeKey = mb_strtolower($code);
+
+            $errs = [];
+            if ($name === '') $errs[] = 'Thiếu họ tên';
+            elseif (mb_strlen($name) > 255) $errs[] = 'Họ tên quá dài';
+            if (! $phoneOk) $errs[] = 'SĐT phụ huynh không hợp lệ';
+            if ($code === '') {
+                $errs[] = 'Thiếu mã HS';
+            } elseif (mb_strlen($code) > 100) {
+                $errs[] = 'Mã HS quá dài';
+            } elseif (isset($seen[$codeKey])) {
+                $errs[] = 'Mã HS trùng với dòng ' . $seen[$codeKey];
+            } elseif ($taken->has($codeKey)) {
+                $errs[] = $taken[$codeKey] === $tid ? 'Mã HS đã có ở học sinh khác của bạn' : 'Mã HS đã được sử dụng — chọn mã khác';
+            } else {
+                $seen[$codeKey] = $line;
+            }
+            if ($price === false || $price > 100_000_000) $errs[] = 'Giá/buổi không hợp lệ';
+            if (! $errs && $remaining !== null && $okCount >= $remaining) {
+                $limitHit = true;
+                $errs[] = 'Vượt giới hạn số học sinh của gói';
+            }
+
+            $errs ? $invalid++ : $okCount++;
+            $out[] = [
+                'line' => $line,
+                'name' => $name,
+                'phone' => $phoneOk ? $phone : $rawPhone,
+                'code' => $code,
+                'price' => $price === false ? $rawPrice : ($price === null ? '' : (string) $price),
+                // Để trống giá → lấy đơn giá mặc định của lớp
+                'price_value' => $price === false ? null : ($price ?? ($class ? (int) $class->default_price : null)),
+                'empty' => false,
+                'error' => $errs ? implode(' · ', $errs) : null,
+            ];
+        }
+
+        return [
+            'rows' => $out,
+            'valid' => $okCount,
+            'invalid' => $invalid,
+            'limit_hit' => $limitHit,
+            'remaining' => $remaining,
+        ];
+    }
+
+    /**
+     * Đọc CSV import → ['rows' => [['line','name','phone','code','price'], ...]] hoặc ['error' => '...'].
+     *  - Bắt buộc UTF-8 (bỏ BOM nếu có) để không lỗi font tiếng Việt.
+     *  - Tự nhận dấu phân tách ; , hoặc Tab (Excel bản Việt xuất bằng ';').
+     *  - Dòng đầu là tiêu đề nếu cột SĐT không có chữ số → bỏ qua.
+     */
+    private function parseStudentCsv(string $path): array
+    {
+        $raw = (string) file_get_contents($path);
+        if (str_starts_with($raw, "\xEF\xBB\xBF")) {
+            $raw = substr($raw, 3);
+        }
+        if (trim($raw) === '') {
+            return ['error' => 'File rỗng.'];
+        }
+        if (! mb_check_encoding($raw, 'UTF-8')) {
+            return ['error' => 'File không phải mã hoá UTF-8 nên tiếng Việt sẽ bị lỗi. Trong Excel hãy chọn "Lưu dạng → CSV UTF-8", hoặc sửa trực tiếp trên file mẫu.'];
+        }
+        $raw = str_replace(["\r\n", "\r"], "\n", $raw);
+
+        $firstLine = '';
+        foreach (explode("\n", $raw) as $ln) {
+            if (trim($ln) !== '') { $firstLine = $ln; break; }
+        }
+        $counts = [';' => substr_count($firstLine, ';'), ',' => substr_count($firstLine, ','), "\t" => substr_count($firstLine, "\t")];
+        arsort($counts);
+        $delim = array_key_first($counts);
+
+        $fh = fopen('php://temp', 'r+');
+        fwrite($fh, $raw);
+        rewind($fh);
+
+        $rows = [];
+        $line = 0;
+        $headerChecked = false;
+        while (($cols = fgetcsv($fh, 0, $delim, '"', '')) !== false) {
+            $line++;
+            $cols = array_map(fn ($v) => trim((string) $v), $cols);
+            if (implode('', $cols) === '') {
+                continue; // dòng trống
+            }
+            if (! $headerChecked) {
+                $headerChecked = true;
+                if (! preg_match('/\d/', $cols[1] ?? '')) {
+                    continue; // dòng tiêu đề
+                }
+            }
+            $rows[] = [
+                'line' => $line,
+                'name' => $cols[0] ?? '',
+                'phone' => $cols[1] ?? '',
+                'code' => $cols[2] ?? '',
+                'price' => $cols[3] ?? '',
+            ];
+            if (count($rows) > self::IMPORT_MAX_ROWS) {
+                fclose($fh);
+
+                return ['error' => 'File tối đa ' . self::IMPORT_MAX_ROWS . ' học sinh mỗi lần import.'];
+            }
+        }
+        fclose($fh);
+
+        if (! $rows) {
+            return ['error' => 'Không tìm thấy dòng học sinh nào trong file.'];
+        }
+
+        return ['rows' => $rows];
+    }
+
+    /** "120.000" | "120,000" | "120000" | "120k" | "120.000đ" → 120000; rỗng → null; sai định dạng → false. */
+    private function parseImportPrice(string $v): int|false|null
+    {
+        $v = str_replace([' ', 'đ', 'vnd', 'vnđ'], '', mb_strtolower(trim($v)));
+        if ($v === '') {
+            return null;
+        }
+        if (preg_match('/^(\d+(?:[.,]\d+)?)k$/', $v, $m)) {
+            return (int) round((float) str_replace(',', '.', $m[1]) * 1000);
+        }
+        if (! preg_match('/^\d[\d.,]*$/', $v)) {
+            return false;
+        }
+
+        return (int) preg_replace('/\D/', '', $v);
+    }
+
+    /** Chuẩn hoá SĐT: bỏ ký tự lạ, +84/84 → 0, thêm lại số 0 đầu mà Excel hay làm mất. */
+    private function normalizeImportPhone(string $v): string
+    {
+        $d = preg_replace('/[^\d+]/', '', $v);
+        if (str_starts_with($d, '+84')) {
+            $d = '0' . substr($d, 3);
+        } elseif (str_starts_with($d, '84') && strlen($d) === 11) {
+            $d = '0' . substr($d, 2);
+        }
+        $d = str_replace('+', '', $d);
+        if (strlen($d) === 9 && $d[0] !== '0') {
+            $d = '0' . $d;
+        }
+
+        return $d;
+    }
+
     /* ===================== Tạo buổi học thủ công ===================== */
     public function createSession(Request $request)
     {
@@ -2323,8 +2679,14 @@ class TeacherController extends Controller
             });
         };
 
+        // Doanh thu (tiền thực thu) trong các tháng đã chọn, theo từng học sinh.
+        // Thanh toán gắn theo học sinh (không theo lớp) — giống cột "Đã thu (tổng)".
+        $paidMonth = Payment::whereIn('student_id', $studentIdsAll)
+            ->where(fn ($q) => $monthFilter($q, 'paid_at'))
+            ->selectRaw('student_id, SUM(amount) amt')->groupBy('student_id')->pluck('amt', 'student_id');
+
         // Mỗi lớp -> danh sách học sinh kèm tiền (gộp mọi tháng đã chọn)
-        $report = $classes->map(function ($class) use ($monthFilter, $balances, $paidAll) {
+        $report = $classes->map(function ($class) use ($monthFilter, $balances, $paidAll, $paidMonth) {
             $aggMap = StudentSession::whereHas('classSession', function ($q) use ($class, $monthFilter) {
                     $q->where('class_id', $class->id);
                     $monthFilter($q, 'date');
@@ -2337,6 +2699,7 @@ class TeacherController extends Controller
                 'price' => (int) $s->pivot->price_per_session,
                 'sessionsMonth' => (int) (optional($aggMap->get($s->id))->cnt ?? 0),
                 'chargedMonth' => (int) (optional($aggMap->get($s->id))->amt ?? 0),
+                'paidMonth' => (int) ($paidMonth[$s->id] ?? 0),
                 'paid' => (int) ($paidAll[$s->id] ?? 0),
                 'balance' => (int) ($balances[$s->id] ?? 0),
             ])->values();
@@ -2344,7 +2707,9 @@ class TeacherController extends Controller
             return (object) [
                 'class' => $class,
                 'rows' => $rows,
+                'sessionsMonth' => (int) $rows->sum('sessionsMonth'),
                 'chargedMonth' => (int) $rows->sum('chargedMonth'),
+                'paidMonth' => (int) $rows->sum('paidMonth'),
                 'owed' => (int) $rows->sum(fn ($r) => max(0, $r->balance)),
             ];
         });
@@ -2365,10 +2730,12 @@ class TeacherController extends Controller
         $monthSummary = $months->count() === 1
             ? 'Tháng ' . $months->first()->format('m/Y')
             : $months->count() . ' tháng';
+        // Nhãn ngắn cho tiêu đề cột: "T11/2026" hoặc "3 tháng"
+        $periodShort = $months->count() === 1 ? 'T' . $months->first()->format('m/Y') : $months->count() . ' tháng';
 
         return compact(
             'report', 'classList', 'classIds', 'monthStrs', 'monthChips', 'monthLabel',
-            'classSummary', 'monthSummary', 'cardCharged', 'cardCollected', 'cardOwed'
+            'classSummary', 'monthSummary', 'cardCharged', 'cardCollected', 'cardOwed', 'periodShort'
         );
     }
 

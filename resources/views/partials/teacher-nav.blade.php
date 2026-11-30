@@ -2,7 +2,8 @@
 @php($active = match (true) {
     $rn === 'teacher.dashboard' => 'dashboard',
     in_array($rn, ['teacher.classes', 'teacher.class', 'teacher.classes.store']) => 'classes',
-    in_array($rn, ['teacher.students', 'teacher.student', 'teacher.students.store']) => 'students',
+    in_array($rn, ['teacher.students', 'teacher.student', 'teacher.students.store', 'teacher.students.import']) => 'students',
+    $rn === 'feedback.create' => 'feedback',
     $rn === 'teacher.attendance' => 'attendance',
     $rn === 'teacher.fees' => 'fees',
     $rn === 'teacher.reports' => 'reports',
@@ -73,6 +74,7 @@
         <a href="{{ route('billing.index') }}" class="{{ $billingActive ? 'on':'' }}">💳 Gói / Nâng cấp</a>
       </div>
     </details>
+    <a href="{{ route('feedback.create') }}" class="{{ $active==='feedback' ? 'on':'' }}"><span class="ic">💬</span> Góp ý</a>
   </nav>
 
   <div class="group">👨‍👩‍👧 Phụ huynh · Mobile</div>
@@ -88,6 +90,8 @@
       <a href="{{ route('admin.dashboard') }}" class="{{ $rn === 'admin.dashboard' ? 'on' : '' }}"><span class="ic">📊</span> Tổng quan hệ thống</a>
       <a href="{{ route('admin.teachers') }}" class="{{ \Illuminate\Support\Str::startsWith((string) $rn, 'admin.teacher') ? 'on' : '' }}"><span class="ic">👨‍🏫</span> Quản lý giáo viên</a>
       <a href="{{ route('admin.payments') }}" class="{{ \Illuminate\Support\Str::startsWith((string) $rn, 'admin.payment') ? 'on' : '' }}"><span class="ic">💳</span> Thanh toán</a>
+      @php($fbNew = \App\Models\Feedback::where('status', 'new')->count())
+      <a href="{{ route('admin.feedback') }}" class="{{ \Illuminate\Support\Str::startsWith((string) $rn, 'admin.feedback') ? 'on' : '' }}"><span class="ic">💬</span> Góp ý @if ($fbNew > 0)<span class="nav-badge">{{ $fbNew }}</span>@endif</a>
     </nav>
   @endif
 

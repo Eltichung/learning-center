@@ -1,8 +1,8 @@
 @use('App\Support\Money')
-<div class="cards" style="grid-template-columns:repeat(3,1fr)">
-  <div class="card"><div class="lbl">Đã thu tháng {{ now()->format('m/Y') }}</div><div class="val green">{{ Money::short($collectedMonth) }}</div></div>
-  <div class="card"><div class="lbl">Còn phải thu</div><div class="val red">{{ Money::short($outstanding) }}</div></div>
-  <div class="card"><div class="lbl">Học sinh còn nợ</div><div class="val">{{ $debtorCount }}</div></div>
+<div class="cards cards-3">
+  <div class="card">@include('partials.hint', ['text' => "Tổng tiền đã ghi nhận đóng trong tháng ".now()->format('m/Y')." (tính theo ngày đóng tiền), của tất cả học sinh.\nKhông thay đổi theo bộ lọc lớp / trạng thái bên dưới."])<div class="lbl">Đã thu tháng {{ now()->format('m/Y') }}</div><div class="val green">{{ Money::short($collectedMonth) }}</div></div>
+  <div class="card">@include('partials.hint', ['text' => "Tổng tiền học sinh còn thiếu tính đến hôm nay = toàn bộ học phí đã phát sinh − toàn bộ tiền đã đóng (cộng dồn mọi tháng), chỉ cộng các em đang thiếu.\nKhông thay đổi theo bộ lọc bên dưới."])<div class="lbl">Còn phải thu</div><div class="val red">{{ Money::short($outstanding) }}</div></div>
+  <div class="card">@include('partials.hint', ['text' => "Số học sinh có tổng học phí đã phát sinh lớn hơn tổng tiền đã đóng (tức là đang thiếu tiền)."])<div class="lbl">Học sinh còn nợ</div><div class="val">{{ $debtorCount }}</div></div>
 </div>
 
 <div class="panel"><div class="ph"><h3>Danh sách học phí ({{ $rows->count() }})</h3></div><div class="pb">
