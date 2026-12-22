@@ -123,7 +123,7 @@
               <td style="padding:10px 16px">
                 <code style="font-size:14px;font-weight:700;letter-spacing:.5px">{{ $s->student_code }}</code>
                 <button type="button" class="btn" style="padding:2px 8px;margin-left:6px;font-size:12px"
-                        onclick="navigator.clipboard?.writeText('{{ $s->student_code }}');this.textContent='✓'">Chép</button>
+                        onclick="navigator.clipboard?.writeText('{{ $s->student_code }}');this.textContent='✓'">Sao Chép</button>
               </td>
               <td style="padding:10px 16px">
                 @if ($s->zalo_chat_id)

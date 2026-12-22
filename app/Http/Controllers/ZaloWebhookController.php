@@ -43,19 +43,6 @@ class ZaloWebhookController extends Controller
 
     public function handle(Request $request, string $wid)
     {
-        // === TEMP DEBUG: ghi thẳng ra file (bỏ qua hệ thống log của Laravel đang hỏng trên prod). GỠ sau. ===
-        @file_put_contents(
-            storage_path('logs/zalo-debug.log'),
-            now()->toDateTimeString().' '.json_encode([
-                'wid' => $wid,
-                'event' => $request->input('event_name'),
-                'has_secret_header' => $request->hasHeader('X-Bot-Api-Secret-Token'),
-                'payload' => $request->all(),
-            ], JSON_UNESCAPED_UNICODE).PHP_EOL,
-            FILE_APPEND
-        );
-        // === /TEMP DEBUG ===
-
         $teacher = User::where('zalo_webhook_id', $wid)->first();
         if (! $teacher) {
             return response()->json(['ok' => false], 404);
