@@ -23,11 +23,19 @@ class ZaloWebhookController extends Controller
     /** Tin chào/hướng dẫn gửi khi chưa nhận ra nội dung phụ huynh nhắn. */
     private const WELCOME =
         "👋 Chào phụ huynh! Đây là bot thông báo tự động của lớp học.\n\n"
-        . "Để nhận thông báo học phí, điểm danh và nhận xét của con, phụ huynh vui lòng nhắn cho bot MỘT trong hai thông tin sau:\n\n"
-        . "• Mã tra cứu của con — do giáo viên cung cấp.\n"
-        . "• Số điện thoại phụ huynh — số đã đăng ký với giáo viên.\n\n"
-        . "⚠️ Chỉ nhắn đúng mã tra cứu hoặc số điện thoại, KHÔNG kèm nội dung nào khác.\n\n"
+        . "Để nhận thông báo học phí, điểm danh và nhận xét của con, phụ huynh vui lòng nhắn cho bot theo dạng:\n\n"
+        . "DK <mã tra cứu của con>\n\n"
+        . "Ví dụ: DK 0966076686\n\n"
+        . "(Mã tra cứu do giáo viên cung cấp. Gõ chữ DK phía trước để Zalo không tự chuyển thành danh thiếp.)\n\n"
         . "Nếu chưa có mã tra cứu, vui lòng liên hệ giáo viên để được cung cấp.";
+
+    /** Gửi khi phụ huynh gửi danh thiếp/ảnh/sticker (Zalo không kèm nội dung đọc được). */
+    private const UNSUPPORTED =
+        "⚠️ Bot chưa đọc được nội dung bạn vừa gửi (có thể bạn đã gửi DANH THIẾP hoặc số điện thoại).\n\n"
+        . "Vui lòng GÕ tin nhắn theo dạng:\n\n"
+        . "DK <mã tra cứu của con>\n\n"
+        . "Ví dụ: DK 0966076686\n\n"
+        . "(Gõ chữ DK phía trước để Zalo không tự chuyển thành danh thiếp.)";
 
     public function __construct(private ZaloBot $bot)
     {
@@ -62,13 +70,19 @@ class ZaloWebhookController extends Controller
         $event = (string) $request->input('event_name', '');
         $chatId = $request->input('message.chat.id');
         $text = trim((string) $request->input('message.text', ''));
+        $token = $teacher->zalo_bot_token;
 
-        // Chỉ xử lý tin nhắn văn bản đến. Mọi trường hợp khác trả 200 để Zalo không retry.
-        if ($event !== 'message.text.received' || ! $chatId || $text === '') {
+        // Tin KHÔNG phải văn bản: phụ huynh gửi danh thiếp/SĐT bị Zalo chuyển thành danh thiếp
+        // (event message.unsupported.received — KHÔNG kèm nội dung), hoặc ảnh/sticker.
+        // → nhắc phụ huynh gõ đúng dạng. Vẫn trả 200 để Zalo không retry.
+        if ($event !== 'message.text.received' || $text === '') {
+            if ($chatId && $token && str_starts_with($event, 'message.')) {
+                $this->bot->sendMessage($token, (string) $chatId, self::UNSUPPORTED);
+            }
+
             return response()->json(['ok' => true]);
         }
 
-        $token = $teacher->zalo_bot_token;
         $students = $this->matchStudents($teacher->id, $text);
 
         if ($students->isEmpty()) {
@@ -97,17 +111,27 @@ class ZaloWebhookController extends Controller
     /**
      * Tìm học sinh khớp nội dung phụ huynh nhắn, trong phạm vi giáo viên:
      *  1) Mã tra cứu (student_code) — khớp chính xác, bỏ hoa/thường → 1 học sinh.
+     *     Có bỏ tiền tố từ khoá (DK/ĐK/MÃ…) để phụ huynh dán "DK <mã>" vẫn khớp.
      *  2) SĐT phụ huynh — so theo chữ số → có thể nhiều con cùng SĐT.
      */
     private function matchStudents(int $tid, string $text): Collection
     {
         $t = trim($text);
 
-        $byCode = Student::where('teacher_id', $tid)
-            ->whereRaw('LOWER(student_code) = ?', [mb_strtolower($t)])
-            ->get();
-        if ($byCode->isNotEmpty()) {
-            return $byCode;
+        // Bỏ tiền tố từ khoá nếu có: DK, ĐK, DANG KY, ĐĂNG KÝ, MA, MÃ (kèm : - . nếu có).
+        $stripped = trim((string) preg_replace(
+            '/^\s*(dk|đk|dang\s*ky|đăng\s*ký|ma|mã)\s*[:\-\.]?\s*/iu',
+            '',
+            $t
+        ));
+
+        foreach (array_values(array_unique(array_filter([$t, $stripped]))) as $cand) {
+            $byCode = Student::where('teacher_id', $tid)
+                ->whereRaw('LOWER(student_code) = ?', [mb_strtolower($cand)])
+                ->get();
+            if ($byCode->isNotEmpty()) {
+                return $byCode;
+            }
         }
 
         $digits = preg_replace('/\D/', '', $t);

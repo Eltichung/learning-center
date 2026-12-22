@@ -124,14 +124,31 @@ class ZaloWebhookTest extends TestCase
             && str_contains((string) ($r['text'] ?? ''), 'Mã tra cứu'));
     }
 
-    public function test_non_text_event_is_ignored(): void
+    public function test_non_text_event_sends_hint(): void
     {
+        // Danh thiếp / ảnh: Zalo gửi event message.*.received không kèm text → nhắc phụ huynh gõ đúng dạng.
         $this->hit([
-            'event_name' => 'message.image.received',
+            'event_name' => 'message.unsupported.received',
             'message' => ['chat' => ['id' => 'chat-1']],
         ])->assertOk();
 
         $this->assertNull($this->student->refresh()->zalo_chat_id);
-        Http::assertNothingSent();
+        Http::assertSent(fn ($r) => str_contains($r->url(), '/sendMessage')
+            && str_contains((string) ($r['text'] ?? ''), 'danh thiếp'));
+    }
+
+    public function test_links_when_code_has_dk_prefix(): void
+    {
+        // Nút "dán mã" chép "DK <mã>" để Zalo không biến thành danh thiếp — webhook phải tách tiền tố.
+        $this->hit($this->payload('DK AN01'))->assertOk();
+
+        $this->assertSame('chat-1', $this->student->refresh()->zalo_chat_id);
+    }
+
+    public function test_links_when_phone_has_dk_prefix(): void
+    {
+        $this->hit($this->payload('DK 0912345678'))->assertOk();
+
+        $this->assertSame('chat-1', $this->student->refresh()->zalo_chat_id);
     }
 }

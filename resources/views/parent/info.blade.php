@@ -25,14 +25,14 @@
     <div class="qr-modal-title">🔔 Nhận thông báo qua Zalo</div>
     <div class="qr-modal-sub">Học phí · điểm danh · nhận xét của {{ $student->full_name }}</div>
 
-    <div class="zalo-step">📱 Trên điện thoại: bấm nút dưới (mã đã được copy sẵn), rồi <b>dán &amp; gửi</b> cho bot là xong.</div>
+    <div class="zalo-step">📱 Trên điện thoại: bấm nút dưới (nội dung <b>DK {{ $zaloCode }}</b> đã được copy sẵn), rồi <b>dán &amp; gửi</b> cho bot là xong.</div>
 
-    <a class="btn primary zalo-open" href="{{ $zaloLink }}" target="_blank" rel="noopener" onclick="copyZaloCode()">💬 Mở Zalo &amp; dán mã</a>
+    <a class="btn primary zalo-open" href="{{ $zaloLink }}" target="_blank" rel="noopener" onclick="copyZaloCode()">💬 Mở Zalo &amp; dán tin</a>
 
     <div class="zalo-code-box">
-      <div class="zalo-code-label">Mã tra cứu của bé</div>
-      <div class="zalo-code" id="zalo-code">{{ $zaloCode }}</div>
-      <button type="button" class="zalo-copy-btn" onclick="copyZaloCode(this)">📋 Copy mã</button>
+      <div class="zalo-code-label">Nội dung gửi cho bot</div>
+      <div class="zalo-code">DK <span id="zalo-code">{{ $zaloCode }}</span></div>
+      <button type="button" class="zalo-copy-btn" onclick="copyZaloCode(this)">📋 Copy nội dung</button>
     </div>
 
     <div class="zalo-qr-wrap">
@@ -41,7 +41,7 @@
       <a class="btn zalo-dl" href="{{ $zaloQrUrl }}?dl=1" download="zalo-bot-qr.png">⬇️ Tải QR</a>
     </div>
 
-    <div class="qr-modal-note">Gửi <b>mã tra cứu</b> (hoặc <b>số điện thoại</b> đã đăng ký với giáo viên) cho bot — chỉ nhắn đúng mã/số, không kèm chữ nào khác. Xong là nhận thông báo ngay.</div>
+    <div class="qr-modal-note">Nhắn cho bot theo dạng <b>DK &lt;mã tra cứu&gt;</b> (ví dụ <b>DK {{ $zaloCode }}</b>). ⚠️ Nhớ gõ chữ <b>DK</b> phía trước — nếu gửi mỗi dãy số, Zalo sẽ biến thành danh thiếp và bot không đọc được. Xong là nhận thông báo ngay.</div>
   </div>
 </div>
 @endif
@@ -352,9 +352,10 @@
   function closeZaloModal(){ document.getElementById('zalo-modal')?.classList.remove('show'); document.body.style.overflow=''; }
   function copyZaloCode(btn){
     var el = document.getElementById('zalo-code'); if(!el) return;
-    var code = (el.textContent || '').trim();
+    // Chép kèm tiền tố "DK " để Zalo coi là tin chữ thường (không tự chuyển thành danh thiếp).
+    var code = 'DK ' + (el.textContent || '').trim();
     try { if(navigator.clipboard) navigator.clipboard.writeText(code); } catch(e){}
-    if(btn && btn.tagName === 'BUTTON'){ var o = btn.textContent; btn.textContent = '✓ Đã copy mã'; setTimeout(function(){ btn.textContent = o; }, 1500); }
+    if(btn && btn.tagName === 'BUTTON'){ var o = btn.textContent; btn.textContent = '✓ Đã copy'; setTimeout(function(){ btn.textContent = o; }, 1500); }
   }
 
   window.LT_LESSONS = @json($lessons ?? []);
