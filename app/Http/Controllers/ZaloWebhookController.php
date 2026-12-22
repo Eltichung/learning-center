@@ -46,18 +46,21 @@ class ZaloWebhookController extends Controller
             return response()->json(['ok' => false], 403);
         }
 
-        // Chỉ xử lý tin nhắn văn bản đến. Mọi trường hợp khác trả 200 để Zalo không retry.
         $event = (string) $request->input('event_name', '');
         $chatId = $request->input('message.chat.id');
         $text = trim((string) $request->input('message.text', ''));
 
+        // === TEMP DEBUG: bắt TOÀN BỘ payload để biết Zalo gửi gì khi phụ huynh gửi SĐT/danh thiếp. GỠ sau khi xong. ===
+        \Illuminate\Support\Facades\Log::info('ZALO_WEBHOOK_RAW', [
+            'event' => $event,
+            'payload' => $request->all(),
+        ]);
+        // === /TEMP DEBUG ===
+
+        // Chỉ xử lý tin nhắn văn bản đến. Mọi trường hợp khác trả 200 để Zalo không retry.
         if ($event !== 'message.text.received' || ! $chatId || $text === '') {
             return response()->json(['ok' => true]);
         }
-
-        // === TEMP DEBUG: theo dõi khi test liên kết. GỠ sau khi test xong. ===
-        \Illuminate\Support\Facades\Log::info('ZALO_WEBHOOK_DEBUG', ['chat_id' => $chatId, 'text' => $text]);
-        // === /TEMP DEBUG ===
 
         $token = $teacher->zalo_bot_token;
         $students = $this->matchStudents($teacher->id, $text);
