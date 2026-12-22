@@ -12,9 +12,21 @@ class Student extends Model
         'teacher_id', 'full_name', 'dob', 'school',
         'parent_phone', 'parent_contact', 'student_code', 'status',
         'show_fees',
+        'zalo_chat_id', 'zalo_linked_at',
     ];
 
-    protected $casts = ['dob' => 'date', 'show_fees' => 'boolean', 'last_viewed_at' => 'datetime'];
+    protected $casts = [
+        'dob' => 'date',
+        'show_fees' => 'boolean',
+        'last_viewed_at' => 'datetime',
+        'zalo_linked_at' => 'datetime',
+    ];
+
+    /** Phụ huynh đã liên kết Zalo (đã có chat_id) chưa? */
+    public function zaloLinked(): bool
+    {
+        return ! empty($this->zalo_chat_id);
+    }
 
     public function teacher(): BelongsTo       { return $this->belongsTo(User::class, 'teacher_id'); }
     public function classStudents(): HasMany   { return $this->hasMany(ClassStudent::class); }

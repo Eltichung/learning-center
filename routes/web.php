@@ -5,6 +5,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\FeedbackController;
 use App\Http\Controllers\LookupController;
 use App\Http\Controllers\TeacherController;
+use App\Http\Controllers\ZaloWebhookController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -76,6 +77,8 @@ Route::middleware(['auth', 'active.sub'])->group(function () {
     Route::get('/students', [TeacherController::class, 'students'])->name('teacher.students');
     Route::get('/students/partial', [TeacherController::class, 'studentsPartial'])->name('teacher.students.partial');
     Route::post('/students', [TeacherController::class, 'storeStudent'])->name('teacher.students.store');
+    // Gửi tin Zalo thủ công cho phụ huynh (chọn nhiều / gửi tất cả)
+    Route::post('/students/zalo/send', [TeacherController::class, 'zaloSendBulk'])->name('teacher.students.zalo.send');
     // Import học sinh từ CSV — đặt TRƯỚC /students/{id} để '{id}' không bắt nhầm chữ 'import'
     Route::get('/students/import', [TeacherController::class, 'importStudentsForm'])->name('teacher.students.import');
     Route::get('/students/import/template', [TeacherController::class, 'importStudentsTemplate'])->name('teacher.students.import.template');
@@ -128,6 +131,14 @@ Route::middleware(['auth', 'active.sub'])->group(function () {
     Route::get('/settings/qr/partial', [TeacherController::class, 'qrSettingsPartial'])->name('teacher.settings.qr.partial');
     Route::post('/settings/qr', [TeacherController::class, 'updateQrSettings'])->name('teacher.settings.qr.update');
 
+    // Cài đặt thông báo Zalo (mỗi giáo viên 1 bot token riêng)
+    Route::get('/settings/zalo', [TeacherController::class, 'zaloSettings'])->name('teacher.settings.zalo');
+    Route::get('/settings/zalo/partial', [TeacherController::class, 'zaloSettingsPartial'])->name('teacher.settings.zalo.partial');
+    Route::post('/settings/zalo/save', [TeacherController::class, 'zaloSaveSettings'])->name('teacher.settings.zalo.save');
+    Route::post('/settings/zalo/types', [TeacherController::class, 'zaloSaveTypes'])->name('teacher.settings.zalo.types');
+    Route::post('/settings/zalo/disconnect', [TeacherController::class, 'zaloDisconnect'])->name('teacher.settings.zalo.disconnect');
+    Route::post('/settings/zalo/students/{id}/reset', [TeacherController::class, 'zaloResetStudentLink'])->name('teacher.settings.zalo.student.reset');
+
     // AJAX
     Route::get('/api/students/search', [TeacherController::class, 'searchStudents'])->name('api.students.search');
     Route::get('/api/students/{id}/monthly', [TeacherController::class, 'studentMonthly'])->name('api.student.monthly');
@@ -178,9 +189,13 @@ Route::middleware(['auth', 'can:admin'])->prefix('admin')->name('admin.')->group
     Route::post('/feedback/{id}/resolve', [AdminController::class, 'resolveFeedback'])->name('feedback.resolve');
 });
 
+/* ---------------- Webhook Zalo (công khai, xác thực bằng secret header) ---------------- */
+Route::post('/zalo/webhook/{wid}', [ZaloWebhookController::class, 'handle'])->name('zalo.webhook');
+
 /* ---------------- Khu phụ huynh (công khai) ---------------- */
 Route::get('/search', [LookupController::class, 'search'])->name('parent.search');
 Route::post('/search', [LookupController::class, 'find']);
 Route::get('/search/{slug}', [LookupController::class, 'show'])->name('parent.info');
+Route::get('/search/{slug}/zalo-qr.png', [LookupController::class, 'zaloQr'])->name('parent.zalo.qr');
 Route::get('/search/{slug}/lich-su', [LookupController::class, 'history'])->name('parent.history');
 Route::get('/search/{slug}/hoc-phi', [LookupController::class, 'feeMonths'])->name('parent.fees.months');

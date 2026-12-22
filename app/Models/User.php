@@ -15,13 +15,41 @@ class User extends Authenticatable
         'name', 'email', 'phone', 'password',
         'role', 'tenant_id', 'account_prefix', 'status',
         'qr_image_path', 'last_backup_at',
+        'zalo_bot_token', 'zalo_bot_name', 'zalo_bot_link', 'zalo_webhook_id',
+        'zalo_webhook_secret', 'zalo_enabled',
+        'zalo_notify_payment', 'zalo_notify_attendance', 'zalo_notify_comment',
     ];
 
-    protected $hidden = ['password', 'remember_token'];
+    protected $hidden = ['password', 'remember_token', 'zalo_bot_token', 'zalo_webhook_secret'];
 
     protected function casts(): array
     {
-        return ['password' => 'hashed', 'last_backup_at' => 'datetime'];
+        return [
+            'password' => 'hashed',
+            'last_backup_at' => 'datetime',
+            'zalo_bot_token' => 'encrypted',
+            'zalo_enabled' => 'boolean',
+            'zalo_notify_payment' => 'boolean',
+            'zalo_notify_attendance' => 'boolean',
+            'zalo_notify_comment' => 'boolean',
+        ];
+    }
+
+    /** Giáo viên đã kết nối bot Zalo và đang bật gửi thông báo chưa? */
+    public function zaloActive(): bool
+    {
+        return $this->zalo_enabled && ! empty($this->zalo_bot_token);
+    }
+
+    /** Loại thông báo tự động ('payment'|'attendance'|'comment') có đang bật không? */
+    public function zaloNotifies(string $type): bool
+    {
+        return match ($type) {
+            'payment' => (bool) $this->zalo_notify_payment,
+            'attendance' => (bool) $this->zalo_notify_attendance,
+            'comment' => (bool) $this->zalo_notify_comment,
+            default => true,
+        };
     }
 
     /** Đã sao lưu dữ liệu trong hôm nay chưa (theo giờ VN)? */

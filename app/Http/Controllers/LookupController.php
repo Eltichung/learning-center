@@ -7,6 +7,9 @@ use App\Models\ClassSession;
 use App\Models\Classroom;
 use App\Models\Student;
 use App\Models\StudentSession;
+use Endroid\QrCode\ErrorCorrectionLevel;
+use Endroid\QrCode\QrCode;
+use Endroid\QrCode\Writer\PngWriter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 
@@ -55,13 +58,50 @@ class LookupController extends Controller
         $info = $this->studentInfo($student);
         $weeks = $this->buildWeeks($student, 1, 1);
 
+        // Nhận thông báo Zalo:
+        //  - zaloReady: GV đã bật bot + có link bot + HS CHƯA liên kết → hiện nút mời đăng ký.
+        //  - zaloLinked: HS ĐÃ liên kết (GV còn bật bot) → hiện huy hiệu "đã đăng ký".
+        $teacher = $student->teacher;
+        $zaloActive = $teacher && $teacher->zaloActive();
+        $zaloLinked = $zaloActive && $student->zaloLinked();
+        $zaloReady = $zaloActive && ! empty($teacher->zalo_bot_link) && ! $student->zaloLinked();
+        $zaloCode = $zaloReady ? $student->student_code : null;
+
         return view('parent.info', array_merge($info, $this->feeOverview($student), [
             'slug' => $slug,
             'navActive' => 'p-info',
             'stageTitle' => 'Thông tin học sinh',
             'weeks' => $weeks,
             'weekIndex' => 1,
+            'zaloReady' => $zaloReady,
+            'zaloLinked' => $zaloLinked,
+            'zaloLink' => $zaloReady ? $teacher->zalo_bot_link : null,
+            'zaloCode' => $zaloCode,
+            'zaloQrUrl' => route('parent.zalo.qr', $slug),
         ]));
+    }
+
+    /** Ảnh QR (PNG) mã hoá link mở bot của giáo viên — để phụ huynh quét bằng điện thoại. */
+    public function zaloQr(Request $request, string $slug)
+    {
+        $student = Student::where('student_code', $slug)->with('teacher')->firstOrFail();
+        $teacher = $student->teacher;
+        abort_unless($teacher && $teacher->zaloActive() && ! empty($teacher->zalo_bot_link), 404);
+
+        $qr = new QrCode(
+            data: $teacher->zalo_bot_link,
+            errorCorrectionLevel: ErrorCorrectionLevel::Medium,
+            size: 320,
+            margin: 12,
+        );
+        $result = (new PngWriter())->write($qr);
+
+        $headers = ['Content-Type' => $result->getMimeType()];
+        if ($request->boolean('dl')) {
+            $headers['Content-Disposition'] = 'attachment; filename="zalo-bot-qr.png"';
+        }
+
+        return response($result->getString(), 200, $headers);
     }
 
     /** Fragment: danh sách chi tiết học phí theo tháng (load thêm khi cuộn). */

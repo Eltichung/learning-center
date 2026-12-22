@@ -5,10 +5,44 @@
 @section('content')
 @php($wdShort = [1=>'T2',2=>'T3',3=>'T4',4=>'T5',5=>'T6',6=>'T7',7=>'CN'])
 @php($wdFull = [1=>'Thứ Hai',2=>'Thứ Ba',3=>'Thứ Tư',4=>'Thứ Năm',5=>'Thứ Sáu',6=>'Thứ Bảy',7=>'Chủ Nhật'])
-<div class="ptop">
+<div class="ptop {{ (($zaloReady ?? false) || ($zaloLinked ?? false)) ? 'has-bell' : '' }}" style="position:relative">
   <div class="small">{{ $className }} — {{ $teacherName }}</div>
   <h2>{{ $student->full_name }}</h2>
+  @if ($zaloReady ?? false)
+    <button type="button" class="zalo-bell" onclick="openZaloModal()">🔔 Theo dõi thông báo</button>
+  @elseif ($zaloLinked ?? false)
+    <span class="zalo-bell zalo-bell-done">✅ Đã kết nối Zalo</span>
+  @endif
 </div>
+
+@if ($zaloReady ?? false)
+{{-- Modal: nhận thông báo Zalo (mở bot + dán mã + QR) --}}
+<div class="qr-modal" id="zalo-modal" onclick="if(event.target===this) closeZaloModal()">
+  <div class="qr-modal-inner">
+    <button type="button" class="qr-close" onclick="closeZaloModal()" aria-label="Đóng">×</button>
+    <div class="qr-modal-title">🔔 Nhận thông báo qua Zalo</div>
+    <div class="qr-modal-sub">Học phí · điểm danh · nhận xét của {{ $student->full_name }}</div>
+
+    <div class="zalo-step">📱 Trên điện thoại: bấm nút dưới (mã đã được copy sẵn), rồi <b>dán &amp; gửi</b> cho bot là xong.</div>
+
+    <a class="btn primary zalo-open" href="{{ $zaloLink }}" target="_blank" rel="noopener" onclick="copyZaloCode()">💬 Mở Zalo &amp; dán mã</a>
+
+    <div class="zalo-code-box">
+      <div class="zalo-code-label">Mã tra cứu của bé</div>
+      <div class="zalo-code" id="zalo-code">{{ $zaloCode }}</div>
+      <button type="button" class="zalo-copy-btn" onclick="copyZaloCode(this)">📋 Copy mã</button>
+    </div>
+
+    <div class="zalo-qr-wrap">
+      <div class="qr-modal-note" style="margin:4px 0 8px">💻 Đang xem trên máy tính? Quét QR bằng điện thoại để mở bot:</div>
+      <img src="{{ $zaloQrUrl }}" alt="QR mở bot Zalo" loading="lazy">
+      <a class="btn zalo-dl" href="{{ $zaloQrUrl }}?dl=1" download="zalo-bot-qr.png">⬇️ Tải QR</a>
+    </div>
+
+    <div class="qr-modal-note">Gửi <b>mã tra cứu</b> (hoặc <b>số điện thoại</b> đã đăng ký với giáo viên) cho bot — chỉ nhắn đúng mã/số, không kèm chữ nào khác. Xong là nhận thông báo ngay.</div>
+  </div>
+</div>
+@endif
 <div class="pbody">
   @php($qrUrl = optional($student->teacher)->qr_image_path ? asset('storage/'.$student->teacher->qr_image_path) : null)
 
@@ -284,6 +318,24 @@
   .qr-modal-note{font-size:11.5px;color:var(--muted);margin:12px 0;line-height:1.5}
   .qr-dl{display:inline-block;width:100%;padding:12px;font-size:14px;text-decoration:none;text-align:center}
 
+  /* Nút "Nhận thông báo" ở header + modal Zalo */
+  .zalo-bell{position:absolute;top:14px;right:14px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.5);color:#fff;font-size:12px;font-weight:600;padding:7px 11px;border-radius:999px;cursor:pointer;line-height:1;backdrop-filter:blur(2px);white-space:nowrap}
+  .zalo-bell:hover{background:rgba(255,255,255,.3)}
+  .zalo-bell-done{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.55);cursor:default}
+  .zalo-bell-done:hover{background:rgba(255,255,255,.22)}
+  /* Chừa chỗ cho nút chuông để không đè lên tên lớp / tên học sinh */
+  .ptop.has-bell .small{padding-right:132px}
+  .ptop.has-bell h2{padding-right:92px}
+  .zalo-step{font-size:12.5px;line-height:1.5;color:var(--ink);background:#f6f7f9;border-radius:10px;padding:9px 11px;margin:6px 0 12px;text-align:left}
+  .zalo-open{display:block;width:100%;padding:13px;font-size:15px;text-decoration:none;text-align:center;margin-bottom:12px}
+  .zalo-code-box{background:#fafbfc;border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+  .zalo-code-label{font-size:11.5px;color:var(--muted);margin-bottom:4px}
+  .zalo-code{font-size:24px;font-weight:800;letter-spacing:2px;color:var(--brand-ink);margin-bottom:8px}
+  .zalo-copy-btn{width:100%;padding:9px;background:#fff;border:1px solid var(--line);border-radius:9px;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer}
+  .zalo-copy-btn:hover{border-color:var(--brand)}
+  .zalo-qr-wrap{border-top:1px dashed var(--line);padding-top:12px;margin-top:4px}
+  .zalo-dl{display:inline-block;width:100%;padding:10px;font-size:13px;text-decoration:none;text-align:center;margin-top:8px;background:#fff;border:1px solid var(--line);color:var(--ink)}
+
   .lesson-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100;align-items:flex-start;justify-content:center;padding:20px;overflow-y:auto}
   .lesson-modal.show{display:flex}
   .lesson-modal-inner{background:#fff;border-radius:16px;max-width:480px;width:100%;padding:22px 20px;position:relative;margin-top:40px}
@@ -293,6 +345,15 @@
 <script>
   function openTeacherQr(){ document.getElementById('qr-modal').classList.add('show'); document.body.style.overflow='hidden'; }
   function closeTeacherQr(){ document.getElementById('qr-modal')?.classList.remove('show'); document.body.style.overflow=''; }
+
+  function openZaloModal(){ document.getElementById('zalo-modal')?.classList.add('show'); document.body.style.overflow='hidden'; }
+  function closeZaloModal(){ document.getElementById('zalo-modal')?.classList.remove('show'); document.body.style.overflow=''; }
+  function copyZaloCode(btn){
+    var el = document.getElementById('zalo-code'); if(!el) return;
+    var code = (el.textContent || '').trim();
+    try { if(navigator.clipboard) navigator.clipboard.writeText(code); } catch(e){}
+    if(btn && btn.tagName === 'BUTTON'){ var o = btn.textContent; btn.textContent = '✓ Đã copy mã'; setTimeout(function(){ btn.textContent = o; }, 1500); }
+  }
 
   window.LT_LESSONS = @json($lessons ?? []);
   function openLesson(id){
@@ -307,7 +368,7 @@
     document.body.style.overflow='hidden';
   }
   function closeLesson(){ document.getElementById('lesson-modal')?.classList.remove('show'); document.body.style.overflow=''; }
-  document.addEventListener('keydown', e => { if(e.key==='Escape'){ closeTeacherQr(); closeLesson(); } });
+  document.addEventListener('keydown', e => { if(e.key==='Escape'){ closeTeacherQr(); closeLesson(); closeZaloModal(); } });
 
   /* Học phí: mở/đóng chi tiết + accordion từng tháng + load thêm (gọi server) */
   function toggleFeeDetail(btn){

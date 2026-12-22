@@ -22,6 +22,12 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'active.sub' => \App\Http\Middleware\EnsureActiveSubscription::class,
         ]);
+
+        // Webhook Zalo đến từ máy chủ Zalo (không có CSRF token) — xác thực bằng
+        // header X-Bot-Api-Secret-Token trong controller thay cho CSRF.
+        $middleware->validateCsrfTokens(except: [
+            'zalo/webhook/*',
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Render JSON cho mọi request AJAX (wantsJson hoặc X-Requested-With),

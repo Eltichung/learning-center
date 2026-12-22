@@ -1,12 +1,20 @@
 @use('App\Support\Money')
+@php($zaloOn = $zaloOn ?? false)
 <div class="tablewrap">
-<table class="cardify">
-  <thead><tr><th>Học sinh</th><th>Lớp</th><th>SĐT phụ huynh</th><th>Mã tra cứu</th><th>Lượt xem</th><th>Công nợ</th><th>Hiện học phí PH</th><th></th></tr></thead>
+<table class="cardify tbl-fixed">
+  <thead><tr>
+    <th style="width:22%">@if ($zaloOn)<input type="checkbox" class="zalo-pick-all" aria-label="Chọn tất cả" style="margin-right:8px;vertical-align:middle">@endif Học sinh</th>
+    <th style="width:15%">Lớp</th><th style="width:11%">SĐT phụ huynh</th><th style="width:11%">Mã tra cứu</th>
+    @if ($zaloOn)<th style="width:13%">Zalo</th>@endif
+    <th style="width:9%">Lượt xem</th><th style="width:9%">Công nợ</th><th style="width:9%">Hiện học phí PH</th><th style="width:92px"></th>
+  </tr></thead>
   <tbody>
     @forelse ($students as $row)
       <tr>
         <td class="cardhead">
-          <div class="stud" style="width:100%"><div class="savatar">{{ $row->student->initials() }}</div>
+          <div class="stud" style="width:100%">
+            @if ($zaloOn)<input type="checkbox" class="zalo-pick" value="{{ $row->student->id }}" aria-label="Chọn {{ $row->student->full_name }}" style="margin-right:6px">@endif
+            <div class="savatar">{{ $row->student->initials() }}</div>
             <div><b>{{ $row->student->full_name }}</b>@if ($row->student->status !== 'active')<span class="chip n" style="margin-left:6px;font-size:11px">Ngừng HĐ</span>@endif
               <div class="r">{{ $row->grade ? 'Lớp '.$row->grade : '—' }}{{ $row->student->school ? ' · '.$row->student->school : '' }}</div>
             </div>
@@ -20,9 +28,32 @@
             </span>
           </div>
         </td>
-        <td data-label="Lớp">{{ $row->classes->pluck('name')->join(', ') ?: '—' }}</td>
+        @php($lopList = $row->classes->pluck('name')->values())
+        @php($lopText = $lopList->join(', '))
+        <td data-label="Lớp" class="cell-lop">
+          <span class="lop-wrap">
+            <span class="cell-ellipsis" title="{{ $lopText }}">{{ $lopList->first() ?: '—' }}</span>
+            @if ($lopList->count() > 1)
+              <button type="button" class="lop-more" title="{{ $lopText }}"
+                onclick='showMoreList(this, @json($lopList->all()), @json($row->student->full_name))'>+{{ $lopList->count() - 1 }}</button>
+            @endif
+          </span>
+        </td>
         <td data-label="SĐT phụ huynh">{{ $row->student->parent_phone ?: '—' }}</td>
         <td data-label="Mã tra cứu"><span class="chip n">{{ $row->student->student_code }}</span></td>
+        @if ($zaloOn)
+          <td data-label="Zalo">
+            <span class="zalo-cell">
+              @if ($row->student->zaloLinked())
+                <span class="chip g">✅ Đã liên kết</span>
+                <button type="button" class="btn ghost sm zalo-send-btn"
+                        onclick="zaloSendOne({{ $row->student->id }})" title="Gửi tin cho phụ huynh">💬</button>
+              @else
+                <span class="chip n">⚪ Chưa</span>
+              @endif
+            </span>
+          </td>
+        @endif
         <td data-label="Lượt xem">
           <b>{{ $row->student->lookup_count }}</b> lượt
           @if ($row->student->last_viewed_at)<div class="r" style="font-size:11px;color:var(--muted)">gần nhất {{ $row->student->last_viewed_at->format('d/m/Y') }}</div>@endif
@@ -47,7 +78,7 @@
         <td class="cardact" style="text-align:right"><a class="btn ghost sm" href="{{ route('teacher.student', $row->student->id) }}">Chi tiết</a></td>
       </tr>
     @empty
-      <tr><td colspan="8" class="r" style="padding:18px 16px">Không có học sinh phù hợp bộ lọc.</td></tr>
+      <tr><td colspan="{{ $zaloOn ? 9 : 8 }}" class="r" style="padding:18px 16px">Không có học sinh phù hợp bộ lọc.</td></tr>
     @endforelse
   </tbody>
 </table>

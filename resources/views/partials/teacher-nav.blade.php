@@ -8,6 +8,7 @@
     $rn === 'teacher.fees' => 'fees',
     $rn === 'teacher.reports' => 'reports',
     in_array($rn, ['teacher.settings.qr', 'teacher.settings.qr.update']) => 'settings-qr',
+    \Illuminate\Support\Str::startsWith((string) $rn, 'teacher.settings.zalo') => 'settings-zalo',
     in_array($rn, ['teacher.settings.backup', 'teacher.settings.backup.download']) => 'settings-backup',
     in_array($rn, ['teacher.lessons', 'teacher.lessons.save']) => 'lessons',
     $rn === 'parent.search' => 'p-search',
@@ -65,11 +66,12 @@
     <a href="{{ route('teacher.fees') }}"       class="{{ $active==='fees'       ? 'on':'' }}"><span class="ic">💰</span> Học phí &amp; công nợ</a>
     <a href="{{ route('teacher.reports') }}"    class="{{ $active==='reports'    ? 'on':'' }}"><span class="ic">📊</span> Báo cáo</a>
     @php($billingActive = \Illuminate\Support\Str::startsWith((string) $rn, 'billing.'))
-    @php($settingsOpen = in_array($active, ['settings-qr', 'settings-backup']) || $billingActive)
+    @php($settingsOpen = in_array($active, ['settings-qr', 'settings-zalo', 'settings-backup']) || $billingActive)
     <details class="tnav-group" {{ $settingsOpen ? 'open' : '' }}>
       <summary class="{{ $settingsOpen ? 'on' : '' }}"><span class="ic">⚙️</span> Cài đặt</summary>
       <div class="tnav-sub">
         <a href="{{ route('teacher.settings.qr') }}" class="{{ $active==='settings-qr' ? 'on':'' }}">🏦 QR chuyển khoản</a>
+        <a href="{{ route('teacher.settings.zalo') }}" class="{{ $active==='settings-zalo' ? 'on':'' }}">💬 Thông báo Zalo</a>
         <a href="{{ route('teacher.settings.backup') }}" class="{{ $active==='settings-backup' ? 'on':'' }}">💾 Sao lưu dữ liệu</a>
         <a href="{{ route('billing.index') }}" class="{{ $billingActive ? 'on':'' }}">💳 Gói / Nâng cấp</a>
       </div>

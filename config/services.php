@@ -41,4 +41,10 @@ return [
         'name' => env('BANK_NAME', 'TEN CHU TAI KHOAN'),
     ],
 
+    // Zalo Bot Platform — mỗi giáo viên dùng bot token riêng.
+    'zalo' => [
+        'base' => env('ZALO_BOT_API_BASE', 'https://bot-api.zaloplatforms.com'),
+        'timeout' => (int) env('ZALO_BOT_TIMEOUT', 8),
+    ],
+
 ];

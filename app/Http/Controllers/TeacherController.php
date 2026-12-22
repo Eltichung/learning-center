@@ -16,11 +16,13 @@ use App\Models\Student;
 use App\Models\StudentComment;
 use App\Models\StudentSession;
 use App\Models\User;
+use App\Services\ZaloBot;
 use App\Support\Csv;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class TeacherController extends Controller
@@ -467,6 +469,7 @@ class TeacherController extends Controller
         $payStatus = $request->get('pay_status'); // paid | unpaid
         $status = $request->has('status') ? $request->get('status') : 'active'; // active | inactive | '' (tất cả)
         $feeVisibility = $request->get('fee_visibility'); // shown | hidden | '' (tất cả)
+        $zalo = $request->get('zalo'); // linked | unlinked | '' (tất cả)
         $q = trim((string) $request->get('q'));
 
         $query = Student::where('teacher_id', $tid)->with(['classStudents.classroom']);
@@ -480,6 +483,11 @@ class TeacherController extends Controller
             $query->where('show_fees', true);
         } elseif ($feeVisibility === 'hidden') {
             $query->where('show_fees', false);
+        }
+        if ($zalo === 'linked') {
+            $query->whereNotNull('zalo_chat_id');
+        } elseif ($zalo === 'unlinked') {
+            $query->whereNull('zalo_chat_id');
         }
         if ($q !== '') {
             $query->where(fn ($x) => $x->where('full_name', 'like', "%{$q}%")->orWhere('student_code', 'like', "%{$q}%"));
@@ -517,8 +525,9 @@ class TeacherController extends Controller
         );
 
         $classList = Classroom::where('teacher_id', $tid)->orderBy('id')->get();
+        $zaloOn = (bool) optional($this->owner())->zaloActive();
 
-        return compact('students', 'classList', 'classId', 'status', 'payStatus', 'feeVisibility', 'q');
+        return compact('students', 'classList', 'classId', 'status', 'payStatus', 'feeVisibility', 'zalo', 'zaloOn', 'q');
     }
 
     /* ===================== Hồ sơ học sinh ===================== */
@@ -604,6 +613,14 @@ class TeacherController extends Controller
             'body' => $data['body'],
         ]);
 
+        // Báo Zalo cho phụ huynh (kèm ngày + nội dung nhận xét).
+        app(ZaloBot::class)->notifyStudent(
+            $student,
+            '📝 Nhận xét mới về ' . $student->full_name
+            . ' (ngày ' . Carbon::parse($data['comment_date'])->format('d/m/Y') . "):\n" . $data['body'],
+            'comment'
+        );
+
         return $this->respondOk($request, 'Đã lưu nhận xét.', route('teacher.student', $student->id), [
             'comment' => $this->commentPayload($comment),
         ]);
@@ -672,6 +689,19 @@ class TeacherController extends Controller
             ->sortBy(fn ($c) => $c->type?->sort ?? 999)
             ->map(fn ($c) => $this->commentPayload($c))
             ->values();
+
+        // Báo Zalo cho phụ huynh — kèm ngày + NỘI DUNG từng nhận xét (gửi riêng cho từng phụ huynh).
+        if ($keep && $comments->isNotEmpty()) {
+            $lines = $comments
+                ->map(fn ($c) => (! empty($c['name']) ? '• [' . $c['name'] . '] ' : '• ') . $c['body'])
+                ->implode("\n");
+            app(ZaloBot::class)->notifyStudent(
+                $student,
+                '📝 Nhận xét mới về ' . $student->full_name
+                . ' (ngày ' . Carbon::parse($date)->format('d/m/Y') . "):\n" . $lines,
+                'comment'
+            );
+        }
 
         return $this->respondOk($request, 'Đã lưu nhận xét.', route('teacher.student', $student->id), [
             'student_id' => $student->id,
@@ -930,6 +960,7 @@ class TeacherController extends Controller
         $presentCount = 0;
         $totalAmount = 0;
         $snapshot = [];
+        $absent = []; // [student_id => status] các em vắng/nghỉ — để báo Zalo cho phụ huynh
 
         foreach ($prices as $studentId => $price) {
             $st = $statuses[$studentId] ?? 'present';
@@ -946,6 +977,9 @@ class TeacherController extends Controller
             if ($amount > 0) {
                 $presentCount++;
             }
+            if (in_array($st, ['absent', 'excused'], true)) {
+                $absent[(int) $studentId] = $st;
+            }
             $totalAmount += $amount;
             $snapshot[] = ['student_id' => (int) $studentId, 'status' => $st, 'amount' => $amount];
         }
@@ -960,6 +994,23 @@ class TeacherController extends Controller
             'total_amount' => $totalAmount,
             'snapshot' => $snapshot,
         ]);
+
+        // Báo Zalo cho phụ huynh khi con VẮNG/NGHỉ — chỉ ở lần điểm danh đầu (tránh spam khi sửa lại).
+        if (! $wasSubmitted && $absent) {
+            $zalo = app(ZaloBot::class);
+            $className = $session->classroom->name ?? '';
+            $dateLabel = Carbon::parse($session->date)->format('d/m/Y');
+            $students = Student::where('teacher_id', $tid)->whereIn('id', array_keys($absent))->get();
+            foreach ($students as $s) {
+                $kind = ($absent[$s->id] ?? '') === 'excused' ? 'nghỉ có phép' : 'vắng';
+                $zalo->notifyStudent(
+                    $s,
+                    '🚫 ' . $s->full_name . ' ' . $kind . ' buổi'
+                    . ($className !== '' ? ' lớp ' . $className : '') . ' ngày ' . $dateLabel . '.',
+                    'attendance'
+                );
+            }
+        }
 
         $redirectUrl = route('teacher.attendance', [
             'class_id' => $session->class_id,
@@ -1498,6 +1549,19 @@ class TeacherController extends Controller
         $balance = (int) ($this->balances($tid)[$student->id] ?? 0);
         $msg = 'Đã ghi nhận ' . \App\Support\Money::vnd($data['amount']) . ' từ ' . $student->full_name
             . ' · công nợ còn lại: ' . ($balance > 0 ? \App\Support\Money::vnd($balance) : 'đã đóng đủ ✓');
+
+        // Báo Zalo cho phụ huynh — chỉ gửi khi CÒN NỢ (đóng đủ thì không bắn tin).
+        if ($balance > 0) {
+            $unpaidLines = collect(\App\Support\Fees::unpaidMonths($student))
+                ->map(fn ($m) => '• ' . $m['label'] . ': ' . \App\Support\Money::vnd($m['owed']))
+                ->implode("\n");
+            $zaloMsg = '💰 Học phí của ' . $student->full_name;
+            if ($unpaidLines !== '') {
+                $zaloMsg .= "\n\nHọc phí các tháng chưa đóng:\n" . $unpaidLines;
+            }
+            $zaloMsg .= "\nTổng cần đóng: " . \App\Support\Money::vnd($balance);
+            app(ZaloBot::class)->notifyStudent($student, $zaloMsg, 'payment');
+        }
 
         return $this->respondOk($request, $msg);
     }
@@ -2392,6 +2456,237 @@ class TeacherController extends Controller
         }
 
         return $this->respondOk($request, 'Đã lưu cài đặt QR chuyển khoản.', route('teacher.settings.qr'));
+    }
+
+    /* ===================== Cài đặt thông báo Zalo ===================== */
+
+    public function zaloSettings()
+    {
+        return view('teacher.settings-zalo', $this->zaloData());
+    }
+
+    /** Fragment: nội dung trang Zalo (AJAX refetch). */
+    public function zaloSettingsPartial()
+    {
+        return view('teacher.partials.settings-zalo-body', $this->zaloData());
+    }
+
+    /** Dữ liệu trang Zalo: giáo viên + danh sách HS + URL webhook. */
+    private function zaloData(): array
+    {
+        $teacher = $this->owner();
+
+        $students = Student::where('teacher_id', $teacher->id)
+            ->orderByRaw("status = 'active' DESC")
+            ->orderBy('full_name')
+            ->get();
+
+        return [
+            'me' => $teacher,
+            'students' => $students,
+            'webhookUrl' => $teacher->zalo_webhook_id
+                ? route('zalo.webhook', ['wid' => $teacher->zalo_webhook_id])
+                : null,
+        ];
+    }
+
+    /**
+     * Lưu cài đặt KẾT NỐI bot trong 1 form: token (nếu nhập), bật/tắt gửi tin, link bot (Deeplink);
+     * đồng thời tự đăng ký lại webhook theo URL hiện tại. (Loại tin tự động lưu riêng ở zaloSaveTypes.)
+     */
+    public function zaloSaveSettings(Request $request)
+    {
+        $data = $request->validate([
+            'zalo_bot_token' => ['nullable', 'string', 'min:10', 'max:255'],
+            'zalo_bot_link' => ['nullable', 'url', 'max:500'],
+        ]);
+        $teacher = $this->owner();
+        $bot = app(ZaloBot::class);
+
+        $update = [
+            'zalo_bot_link' => $data['zalo_bot_link'] ?? null,
+            'zalo_enabled' => true, // thông báo mặc định luôn bật khi còn kết nối (tắt = Ngắt kết nối)
+        ];
+
+        // Nhập token mới → validate qua getMe rồi lưu + đảm bảo webhook id/secret.
+        $newToken = trim((string) ($data['zalo_bot_token'] ?? ''));
+        if ($newToken !== '') {
+            $me = $bot->getMe($newToken);
+            if (($me['ok'] ?? false) !== true) {
+                return $this->respondError(
+                    $request,
+                    'zalo_bot_token',
+                    'Token không hợp lệ hoặc không kết nối được Zalo. Kiểm tra lại token từ Zalo Bot Creator.',
+                    route('teacher.settings.zalo')
+                );
+            }
+            $update['zalo_bot_token'] = $newToken;
+            $update['zalo_bot_name'] = $me['result']['account_name'] ?? null;
+            $update['zalo_webhook_id'] = $teacher->zalo_webhook_id ?: Str::random(32);
+            $update['zalo_webhook_secret'] = $teacher->zalo_webhook_secret ?: Str::random(48);
+        }
+
+        $teacher->update($update);
+        $teacher->refresh();
+
+        // Tự đăng ký lại webhook (URL hiện tại) nếu đã có bot — lo luôn trường hợp đổi domain/tunnel.
+        $msg = 'Đã lưu cài đặt Zalo.';
+        if ($teacher->zalo_bot_token && $teacher->zalo_webhook_id) {
+            $hook = $bot->setWebhook(
+                $teacher->zalo_bot_token,
+                route('zalo.webhook', ['wid' => $teacher->zalo_webhook_id]),
+                $teacher->zalo_webhook_secret
+            );
+            if (($hook['ok'] ?? false) !== true) {
+                $msg .= ' (Webhook chưa đăng ký được — cần domain HTTPS công khai.)';
+            }
+        }
+
+        return $this->respondOk($request, $msg, route('teacher.settings.zalo'));
+    }
+
+    /** Lưu cờ bật/tắt từng loại thông báo tự động. */
+    public function zaloSaveTypes(Request $request)
+    {
+        $request->validate([
+            'zalo_notify_payment' => ['nullable', 'boolean'],
+            'zalo_notify_attendance' => ['nullable', 'boolean'],
+            'zalo_notify_comment' => ['nullable', 'boolean'],
+        ]);
+        $this->owner()->update([
+            'zalo_notify_payment' => $request->boolean('zalo_notify_payment'),
+            'zalo_notify_attendance' => $request->boolean('zalo_notify_attendance'),
+            'zalo_notify_comment' => $request->boolean('zalo_notify_comment'),
+        ]);
+
+        return $this->respondOk($request, 'Đã lưu loại thông báo tự động.', route('teacher.settings.zalo'));
+    }
+
+    /** Gửi tin Zalo thủ công cho phụ huynh (chọn nhiều / gửi tất cả). Chạy đồng bộ để báo kết quả. */
+    public function zaloSendBulk(Request $request)
+    {
+        $tid = $this->tid();
+        $data = $request->validate([
+            'type' => ['required', 'in:fee,comment,custom'],
+            'body' => ['nullable', 'string', 'max:2000'],
+            'scope' => ['required', 'in:selected,all'],
+            'ids' => ['nullable', 'string'],
+        ]);
+
+        if ($data['type'] === 'custom' && trim((string) ($data['body'] ?? '')) === '') {
+            return $this->respondError($request, 'body', 'Vui lòng nhập nội dung tin tự do.', route('teacher.students'));
+        }
+
+        if ($data['scope'] === 'selected') {
+            $ids = collect(explode(',', (string) ($data['ids'] ?? '')))
+                ->map(fn ($x) => (int) trim($x))->filter()->unique()->values();
+            $students = Student::where('teacher_id', $tid)->whereIn('id', $ids)->get();
+        } else {
+            // Gửi tất cả: HS đã liên kết, theo bộ lọc lớp / trạng thái / tìm kiếm hiện tại.
+            $query = Student::where('teacher_id', $tid)->whereNotNull('zalo_chat_id');
+            if ($cid = (int) $request->get('class_id')) {
+                $query->whereHas('classStudents', fn ($x) => $x->where('class_id', $cid));
+            }
+            $st = $request->has('status') ? $request->get('status') : 'active';
+            if ($st === 'active' || $st === 'inactive') {
+                $query->where('status', $st);
+            }
+            if (($qq = trim((string) $request->get('q'))) !== '') {
+                $query->where(fn ($x) => $x->where('full_name', 'like', "%{$qq}%")->orWhere('student_code', 'like', "%{$qq}%"));
+            }
+            $students = $query->get();
+        }
+
+        $bot = app(ZaloBot::class);
+        $sent = $skipUnlinked = $skipNoContent = 0;
+
+        foreach ($students as $s) {
+            if (! $s->zaloLinked()) {
+                $skipUnlinked++;
+                continue;
+            }
+            $msg = $this->buildManualZaloMessage($s, $data['type'], (string) ($data['body'] ?? ''));
+            if ($msg === null) {
+                $skipNoContent++;
+                continue;
+            }
+            $bot->sendToStudent($s, $msg) ? $sent++ : $skipUnlinked++;
+        }
+
+        $parts = ["Đã gửi {$sent}"];
+        if ($skipUnlinked) {
+            $parts[] = "bỏ qua {$skipUnlinked} chưa liên kết";
+        }
+        if ($skipNoContent) {
+            $parts[] = "{$skipNoContent} không có nợ/nhận xét";
+        }
+
+        return $this->respondOk($request, implode(' · ', $parts) . '.', route('teacher.students'));
+    }
+
+    /** Nội dung tin gửi thủ công theo loại; null nếu không có gì để gửi. */
+    private function buildManualZaloMessage(Student $s, string $type, string $body): ?string
+    {
+        if ($type === 'custom') {
+            $body = trim($body);
+
+            return $body !== '' ? $body : null;
+        }
+
+        if ($type === 'fee') {
+            $balance = $s->balanceDue();
+            if ($balance <= 0) {
+                return null;
+            }
+            $lines = collect(\App\Support\Fees::unpaidMonths($s))
+                ->map(fn ($m) => '• ' . $m['label'] . ': ' . \App\Support\Money::vnd($m['owed']))
+                ->implode("\n");
+            $msg = '💰 Học phí của ' . $s->full_name;
+            if ($lines !== '') {
+                $msg .= "\n\nHọc phí các tháng chưa đóng:\n" . $lines;
+            }
+
+            return $msg . "\nTổng cần đóng: " . \App\Support\Money::vnd($balance);
+        }
+
+        if ($type === 'comment') {
+            $c = $s->comments()->with('type')->orderByDesc('comment_date')->orderByDesc('id')->first();
+            if (! $c) {
+                return null;
+            }
+            $label = $c->type?->name ? '[' . $c->type->name . '] ' : '';
+
+            return '📝 Nhận xét về ' . $s->full_name
+                . ' (ngày ' . Carbon::parse($c->comment_date)->format('d/m/Y') . "):\n" . $label . $c->body;
+        }
+
+        return null;
+    }
+
+    /** Ngắt kết nối bot: gỡ webhook + xoá token, tắt thông báo. */
+    public function zaloDisconnect(Request $request)
+    {
+        $teacher = $this->owner();
+        if ($teacher->zalo_bot_token) {
+            app(ZaloBot::class)->deleteWebhook($teacher->zalo_bot_token);
+        }
+        $teacher->update([
+            'zalo_bot_token' => null,
+            'zalo_bot_name' => null,
+            'zalo_enabled' => false,
+        ]);
+
+        return $this->respondOk($request, 'Đã ngắt kết nối bot Zalo.', route('teacher.settings.zalo'));
+    }
+
+    /** Huỷ liên kết Zalo của 1 học sinh (xoá chat_id). */
+    public function zaloResetStudentLink(Request $request, int $id)
+    {
+        $teacher = $this->owner();
+        $student = Student::where('teacher_id', $teacher->id)->findOrFail($id);
+        $student->update(['zalo_chat_id' => null, 'zalo_linked_at' => null]);
+
+        return $this->respondOk($request, 'Đã huỷ liên kết Zalo của ' . $student->full_name . '.', route('teacher.settings.zalo'));
     }
 
     /* ===================== Sao lưu dữ liệu ===================== */
