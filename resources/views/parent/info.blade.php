@@ -5,9 +5,11 @@
 @section('content')
 @php($wdShort = [1=>'T2',2=>'T3',3=>'T4',4=>'T5',5=>'T6',6=>'T7',7=>'CN'])
 @php($wdFull = [1=>'Thứ Hai',2=>'Thứ Ba',3=>'Thứ Tư',4=>'Thứ Năm',5=>'Thứ Sáu',6=>'Thứ Bảy',7=>'Chủ Nhật'])
-<div class="ptop {{ (($zaloReady ?? false) || ($zaloLinked ?? false)) ? 'has-bell' : '' }}" style="position:relative">
-  <div class="small">{{ $className }} — {{ $teacherName }}</div>
-  <h2>{{ $student->full_name }}</h2>
+<div class="ptop {{ (($zaloReady ?? false) || ($zaloLinked ?? false)) ? 'has-bell' : '' }}">
+  <div class="ptop-main">
+    <div class="small">{{ $className }} — {{ $teacherName }}</div>
+    <h2>{{ $student->full_name }}</h2>
+  </div>
   @if ($zaloReady ?? false)
     <button type="button" class="zalo-bell" onclick="openZaloModal()">🔔 Theo dõi thông báo</button>
   @elseif ($zaloLinked ?? false)
@@ -319,13 +321,13 @@
   .qr-dl{display:inline-block;width:100%;padding:12px;font-size:14px;text-decoration:none;text-align:center}
 
   /* Nút "Nhận thông báo" ở header + modal Zalo */
-  .zalo-bell{position:absolute;top:14px;right:14px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.5);color:#fff;font-size:10.5px;font-weight:600;padding:6px 10px;border-radius:999px;cursor:pointer;line-height:1;backdrop-filter:blur(2px);white-space:nowrap}
+  /* Header có nút: khối chữ một bên, nút một bên. Hẹp quá thì nút tự xuống dòng dưới. */
+  .ptop.has-bell{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+  .ptop.has-bell .ptop-main{flex:1 1 220px;min-width:0}
+  .zalo-bell{flex:none;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.5);color:#fff;font-size:11px;font-weight:600;padding:7px 11px;border-radius:999px;cursor:pointer;line-height:1;backdrop-filter:blur(2px);white-space:nowrap}
   .zalo-bell:hover{background:rgba(255,255,255,.3)}
   .zalo-bell-done{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.55);cursor:default}
   .zalo-bell-done:hover{background:rgba(255,255,255,.22)}
-  /* Chừa chỗ cho nút chuông để không đè lên tên lớp / tên học sinh */
-  .ptop.has-bell .small{padding-right:132px}
-  .ptop.has-bell h2{padding-right:92px}
   .zalo-step{font-size:12.5px;line-height:1.5;color:var(--ink);background:#f6f7f9;border-radius:10px;padding:9px 11px;margin:6px 0 12px;text-align:left}
   .zalo-open{display:block;width:100%;padding:13px;font-size:15px;text-decoration:none;text-align:center;margin-bottom:12px}
   .zalo-code-box{background:#fafbfc;border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
