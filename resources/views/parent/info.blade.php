@@ -311,7 +311,7 @@
   .fm-empty{font-size:12.5px;color:var(--muted);text-align:center;padding:14px}
   .qr-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100;align-items:center;justify-content:center;padding:20px}
   .qr-modal.show{display:flex}
-  .qr-modal-inner{background:#fff;border-radius:16px;max-width:340px;width:100%;padding:22px 20px;text-align:center;position:relative}
+  .qr-modal-inner{background:#fff;border-radius:16px;max-width:340px;width:100%;padding:22px 20px;text-align:center;position:relative;max-height:calc(100vh - 40px);overflow-y:auto;-webkit-overflow-scrolling:touch}
   .qr-close{position:absolute;top:8px;right:8px;background:transparent;border:0;font-size:26px;line-height:1;color:var(--muted);cursor:pointer;width:36px;height:36px;border-radius:8px}
   .qr-close:hover{background:#f5f6f8;color:var(--ink)}
   .qr-modal-title{font-size:16px;font-weight:700}
@@ -336,6 +336,8 @@
   .zalo-copy-btn{width:100%;padding:9px;background:#fff;border:1px solid var(--line);border-radius:9px;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer}
   .zalo-copy-btn:hover{border-color:var(--brand)}
   .zalo-qr-wrap{border-top:1px dashed var(--line);padding-top:12px;margin-top:4px}
+  /* QR mở bot nhỏ hơn QR chuyển khoản 25% (280 → 210) */
+  .zalo-qr-wrap img{max-width:210px}
   .zalo-dl{display:inline-block;width:100%;padding:10px;font-size:13px;text-decoration:none;text-align:center;margin-top:8px;background:#fff;border:1px solid var(--line);color:var(--ink)}
 
   .lesson-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100;align-items:flex-start;justify-content:center;padding:20px;overflow-y:auto}
