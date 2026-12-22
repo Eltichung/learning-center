@@ -61,9 +61,14 @@ class ZaloWebhookController extends Controller
 
         // Tin KHÔNG phải văn bản: phụ huynh gửi danh thiếp/SĐT bị Zalo chuyển thành danh thiếp
         // (event message.unsupported.received — KHÔNG kèm nội dung), hoặc ảnh/sticker.
-        // → nhắc phụ huynh gõ đúng dạng. Vẫn trả 200 để Zalo không retry.
+        // → nhắc phụ huynh gõ đúng dạng, NHƯNG chỉ khi chat này CHƯA liên kết (tránh báo "lỗi"
+        //   ngay sau khi vừa liên kết thành công — Zalo thường gửi kèm 1 danh thiếp). Vẫn trả 200.
         if ($event !== 'message.text.received' || $text === '') {
-            if ($chatId && $token && str_starts_with($event, 'message.')) {
+            $alreadyLinked = $chatId && Student::where('teacher_id', $teacher->id)
+                ->where('zalo_chat_id', (string) $chatId)
+                ->exists();
+
+            if ($chatId && $token && ! $alreadyLinked && str_starts_with($event, 'message.')) {
                 $this->bot->sendMessage($token, (string) $chatId, self::UNSUPPORTED);
             }
 

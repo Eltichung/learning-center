@@ -137,6 +137,19 @@ class ZaloWebhookTest extends TestCase
             && str_contains((string) ($r['text'] ?? ''), 'danh thiếp'));
     }
 
+    public function test_non_text_event_is_silent_when_already_linked(): void
+    {
+        // Đã liên kết rồi: danh thiếp gửi kèm sau khi thành công KHÔNG bị nhắc "lỗi" (tránh khó hiểu).
+        $this->student->update(['zalo_chat_id' => 'chat-1']);
+
+        $this->hit([
+            'event_name' => 'message.unsupported.received',
+            'message' => ['chat' => ['id' => 'chat-1']],
+        ])->assertOk();
+
+        Http::assertNothingSent();
+    }
+
     public function test_links_when_code_has_dk_prefix(): void
     {
         // Nút "dán mã" chép "DK <mã>" để Zalo không biến thành danh thiếp — webhook phải tách tiền tố.
