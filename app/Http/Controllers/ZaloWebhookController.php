@@ -35,6 +35,19 @@ class ZaloWebhookController extends Controller
 
     public function handle(Request $request, string $wid)
     {
+        // === TEMP DEBUG: ghi thẳng ra file (bỏ qua hệ thống log của Laravel đang hỏng trên prod). GỠ sau. ===
+        @file_put_contents(
+            storage_path('logs/zalo-debug.log'),
+            now()->toDateTimeString().' '.json_encode([
+                'wid' => $wid,
+                'event' => $request->input('event_name'),
+                'has_secret_header' => $request->hasHeader('X-Bot-Api-Secret-Token'),
+                'payload' => $request->all(),
+            ], JSON_UNESCAPED_UNICODE).PHP_EOL,
+            FILE_APPEND
+        );
+        // === /TEMP DEBUG ===
+
         $teacher = User::where('zalo_webhook_id', $wid)->first();
         if (! $teacher) {
             return response()->json(['ok' => false], 404);
@@ -49,13 +62,6 @@ class ZaloWebhookController extends Controller
         $event = (string) $request->input('event_name', '');
         $chatId = $request->input('message.chat.id');
         $text = trim((string) $request->input('message.text', ''));
-
-        // === TEMP DEBUG: bắt TOÀN BỘ payload để biết Zalo gửi gì khi phụ huynh gửi SĐT/danh thiếp. GỠ sau khi xong. ===
-        \Illuminate\Support\Facades\Log::info('ZALO_WEBHOOK_RAW', [
-            'event' => $event,
-            'payload' => $request->all(),
-        ]);
-        // === /TEMP DEBUG ===
 
         // Chỉ xử lý tin nhắn văn bản đến. Mọi trường hợp khác trả 200 để Zalo không retry.
         if ($event !== 'message.text.received' || ! $chatId || $text === '') {
