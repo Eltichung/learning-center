@@ -3,7 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Student;
-use App\Models\User;
+use App\Models\ZaloBotAccount;
+use App\Models\ZaloLog;
 use App\Services\ZaloBot;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -43,50 +44,58 @@ class ZaloWebhookController extends Controller
 
     public function handle(Request $request, string $wid)
     {
-        $teacher = User::where('zalo_webhook_id', $wid)->first();
-        if (! $teacher) {
+        // Nhận diện BOT theo webhook_id (mỗi giáo viên có thể có nhiều bot).
+        $bot = ZaloBotAccount::where('webhook_id', $wid)->first();
+        if (! $bot) {
             return response()->json(['ok' => false], 404);
         }
+        $teacherId = (int) $bot->teacher_id;
 
         // Đối chiếu secret: so khớp an toàn (hash_equals) chống dò.
         $secret = (string) $request->header('X-Bot-Api-Secret-Token', '');
-        if (! $teacher->zalo_webhook_secret || ! hash_equals((string) $teacher->zalo_webhook_secret, $secret)) {
+        if (! $bot->webhook_secret || ! hash_equals((string) $bot->webhook_secret, $secret)) {
             return response()->json(['ok' => false], 403);
         }
 
         $event = (string) $request->input('event_name', '');
         $chatId = $request->input('message.chat.id');
         $text = trim((string) $request->input('message.text', ''));
-        $token = $teacher->zalo_bot_token;
+        $token = $bot->bot_token;
+
+        // Nhật ký tin ĐẾN: đếm số người đã tương tác với bot (chat_id khác nhau).
+        if ($chatId && str_starts_with($event, 'message.')) {
+            ZaloLog::record($teacherId, 'in', (string) $chatId, $event, $bot->id);
+        }
 
         // Tin KHÔNG phải văn bản: phụ huynh gửi danh thiếp/SĐT bị Zalo chuyển thành danh thiếp
         // (event message.unsupported.received — KHÔNG kèm nội dung), hoặc ảnh/sticker.
         // → nhắc phụ huynh gõ đúng dạng, NHƯNG chỉ khi chat này CHƯA liên kết (tránh báo "lỗi"
         //   ngay sau khi vừa liên kết thành công — Zalo thường gửi kèm 1 danh thiếp). Vẫn trả 200.
         if ($event !== 'message.text.received' || $text === '') {
-            $alreadyLinked = $chatId && Student::where('teacher_id', $teacher->id)
+            $alreadyLinked = $chatId && Student::where('teacher_id', $teacherId)
                 ->where('zalo_chat_id', (string) $chatId)
                 ->exists();
 
             if ($chatId && $token && ! $alreadyLinked && str_starts_with($event, 'message.')) {
-                $this->bot->sendMessage($token, (string) $chatId, self::UNSUPPORTED);
+                $this->bot->sendMessage($token, (string) $chatId, self::UNSUPPORTED, $teacherId, 'hint', $bot->id);
             }
 
             return response()->json(['ok' => true]);
         }
 
-        $students = $this->matchStudents($teacher->id, $text);
+        $students = $this->matchStudents($teacherId, $text);
 
         if ($students->isEmpty()) {
             if ($token) {
-                $this->bot->sendMessage($token, (string) $chatId, self::WELCOME);
+                $this->bot->sendMessage($token, (string) $chatId, self::WELCOME, $teacherId, 'welcome', $bot->id);
             }
 
             return response()->json(['ok' => true]);
         }
 
+        // Gán phụ huynh vào ĐÚNG bot họ vừa nhắn (để sau này gửi thông báo qua bot đó).
         foreach ($students as $s) {
-            $s->update(['zalo_chat_id' => (string) $chatId, 'zalo_linked_at' => now()]);
+            $s->update(['zalo_chat_id' => (string) $chatId, 'zalo_linked_at' => now(), 'zalo_bot_id' => $bot->id]);
         }
 
         if ($token) {
@@ -94,7 +103,7 @@ class ZaloWebhookController extends Controller
             $msg = $students->count() === 1
                 ? "✅ Liên kết thành công! Phụ huynh của {$names} sẽ nhận thông báo học phí, điểm danh và nhận xét tại đây."
                 : "✅ Liên kết thành công {$students->count()} học sinh: {$names}.\nPhụ huynh sẽ nhận thông báo học phí, điểm danh và nhận xét tại đây.";
-            $this->bot->sendMessage($token, (string) $chatId, $msg);
+            $this->bot->sendMessage($token, (string) $chatId, $msg, $teacherId, 'confirm', $bot->id);
         }
 
         return response()->json(['ok' => true]);

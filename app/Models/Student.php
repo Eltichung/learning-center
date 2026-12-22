@@ -12,7 +12,7 @@ class Student extends Model
         'teacher_id', 'full_name', 'dob', 'school',
         'parent_phone', 'parent_contact', 'student_code', 'status',
         'show_fees',
-        'zalo_chat_id', 'zalo_linked_at',
+        'zalo_chat_id', 'zalo_linked_at', 'zalo_bot_id',
     ];
 
     protected $casts = [
@@ -29,6 +29,7 @@ class Student extends Model
     }
 
     public function teacher(): BelongsTo       { return $this->belongsTo(User::class, 'teacher_id'); }
+    public function zaloBot(): BelongsTo        { return $this->belongsTo(ZaloBotAccount::class, 'zalo_bot_id'); }
     public function classStudents(): HasMany   { return $this->hasMany(ClassStudent::class); }
     public function studentSessions(): HasMany { return $this->hasMany(StudentSession::class); }
     public function payments(): HasMany        { return $this->hasMany(Payment::class); }

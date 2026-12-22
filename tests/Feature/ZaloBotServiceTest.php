@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Student;
 use App\Models\User;
+use App\Models\ZaloBotAccount;
 use App\Services\ZaloBot;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -70,20 +71,46 @@ class ZaloBotServiceTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_notify_student_does_nothing_when_teacher_disabled(): void
+    public function test_notify_student_does_nothing_when_bot_disabled(): void
     {
         Http::fake();
         $teacher = User::create([
             'name' => 'GV', 'email' => 'c@d.local', 'password' => 'x', 'role' => 'owner',
-            'zalo_bot_token' => 'TOK', 'zalo_enabled' => false,
+        ]);
+        $bot = ZaloBotAccount::create([
+            'teacher_id' => $teacher->id, 'name' => 'Bot', 'bot_token' => 'TOK',
+            'webhook_id' => 'w1', 'webhook_secret' => 's', 'capacity' => 50, 'enabled' => false, 'position' => 1,
         ]);
         $student = Student::create([
             'teacher_id' => $teacher->id, 'full_name' => 'B', 'student_code' => 'B1',
-            'zalo_chat_id' => 'chat-5',
+            'zalo_chat_id' => 'chat-5', 'zalo_bot_id' => $bot->id,
         ]);
 
         app(ZaloBot::class)->notifyStudent($student, 'test');
 
         Http::assertNothingSent();
+    }
+
+    public function test_send_to_student_uses_its_bot_token(): void
+    {
+        Http::fake(['bot-api.zaloplatforms.com/*' => Http::response(['ok' => true, 'result' => ['message_id' => 'm1']], 200)]);
+        $teacher = User::create([
+            'name' => 'GV', 'email' => 'e@f.local', 'password' => 'x', 'role' => 'owner',
+        ]);
+        $bot = ZaloBotAccount::create([
+            'teacher_id' => $teacher->id, 'name' => 'Bot', 'bot_token' => 'TOKX',
+            'webhook_id' => 'w2', 'webhook_secret' => 's', 'capacity' => 50, 'enabled' => true, 'position' => 1,
+        ]);
+        $student = Student::create([
+            'teacher_id' => $teacher->id, 'full_name' => 'C', 'student_code' => 'C1',
+            'zalo_chat_id' => 'chat-7', 'zalo_bot_id' => $bot->id,
+        ]);
+
+        $ok = app(ZaloBot::class)->sendToStudent($student, 'Xin chào PH');
+
+        $this->assertTrue($ok);
+        // Gửi qua ĐÚNG token của bot HS đang gắn.
+        Http::assertSent(fn ($r) => $r->url() === 'https://bot-api.zaloplatforms.com/botTOKX/sendMessage'
+            && $r['chat_id'] === 'chat-7');
     }
 }

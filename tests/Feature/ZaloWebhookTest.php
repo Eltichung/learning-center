@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Student;
 use App\Models\User;
+use App\Models\ZaloBotAccount;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -13,6 +14,7 @@ class ZaloWebhookTest extends TestCase
     use RefreshDatabase;
 
     private User $teacher;
+    private ZaloBotAccount $bot;
     private Student $student;
 
     protected function setUp(): void
@@ -28,11 +30,18 @@ class ZaloWebhookTest extends TestCase
             'email' => 'gv@test.local',
             'password' => 'secret',
             'role' => 'owner',
-            'zalo_bot_token' => 'TOKEN123',
-            'zalo_bot_name' => 'TestBot',
-            'zalo_webhook_id' => 'wid-abc',
-            'zalo_webhook_secret' => 'super-secret-token',
-            'zalo_enabled' => true,
+        ]);
+
+        $this->bot = ZaloBotAccount::create([
+            'teacher_id' => $this->teacher->id,
+            'name' => 'TestBot',
+            'bot_token' => 'TOKEN123',
+            'bot_link' => 'https://bot.zaloplatforms.com/bots/1',
+            'webhook_id' => 'wid-abc',
+            'webhook_secret' => 'super-secret-token',
+            'capacity' => 50,
+            'enabled' => true,
+            'position' => 1,
         ]);
 
         $this->student = Student::create([
@@ -68,6 +77,7 @@ class ZaloWebhookTest extends TestCase
 
         $this->student->refresh();
         $this->assertSame('chat-1', $this->student->zalo_chat_id);
+        $this->assertSame($this->bot->id, $this->student->zalo_bot_id);
         $this->assertNotNull($this->student->zalo_linked_at);
 
         Http::assertSent(fn ($r) => str_contains($r->url(), '/sendMessage')
@@ -163,5 +173,24 @@ class ZaloWebhookTest extends TestCase
         $this->hit($this->payload('DK 0912345678'))->assertOk();
 
         $this->assertSame('chat-1', $this->student->refresh()->zalo_chat_id);
+    }
+
+    public function test_active_bot_rotates_to_next_when_first_is_full(): void
+    {
+        // Lấp đầy bot 1 (giới hạn 1 người).
+        $this->bot->update(['capacity' => 1]);
+        Student::create([
+            'teacher_id' => $this->teacher->id, 'full_name' => 'Đầy', 'student_code' => 'FULL1',
+            'zalo_chat_id' => 'chat-full', 'zalo_bot_id' => $this->bot->id,
+        ]);
+
+        $bot2 = ZaloBotAccount::create([
+            'teacher_id' => $this->teacher->id, 'name' => 'Bot 2', 'bot_token' => 'TOKEN2',
+            'bot_link' => 'https://bot.zaloplatforms.com/bots/2', 'webhook_id' => 'wid-2',
+            'webhook_secret' => 'secret-2', 'capacity' => 50, 'enabled' => true, 'position' => 2,
+        ]);
+
+        // Bot 1 đầy → phụ huynh mới được xoay sang bot 2.
+        $this->assertSame($bot2->id, $this->teacher->refresh()->activeZaloBot()->id);
     }
 }

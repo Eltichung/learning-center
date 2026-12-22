@@ -35,10 +35,37 @@ class User extends Authenticatable
         ];
     }
 
-    /** Giáo viên đã kết nối bot Zalo và đang bật gửi thông báo chưa? */
+    /** Các bot Zalo của giáo viên (nhiều bot để xoay khi vượt ~50 người/bot). */
+    public function zaloBots(): HasMany
+    {
+        return $this->hasMany(ZaloBotAccount::class, 'teacher_id');
+    }
+
+    /** Giáo viên có ít nhất 1 bot Zalo đang bật không? */
     public function zaloActive(): bool
     {
-        return $this->zalo_enabled && ! empty($this->zalo_bot_token);
+        return $this->zaloBots()->where('enabled', true)->exists();
+    }
+
+    /**
+     * Bot để phụ huynh MỚI nhắn vào (cơ chế xoay: lấp đầy lần lượt).
+     * Lấy bot đang bật, theo thứ tự, còn chỗ (chưa đạt giới hạn). Hết chỗ → null.
+     */
+    public function activeZaloBot(): ?ZaloBotAccount
+    {
+        $bots = $this->zaloBots()
+            ->where('enabled', true)
+            ->orderBy('position')
+            ->orderBy('id')
+            ->get();
+
+        foreach ($bots as $bot) {
+            if (! empty($bot->bot_token) && $bot->linkedCount() < $bot->capacity) {
+                return $bot;
+            }
+        }
+
+        return null;
     }
 
     /** Loại thông báo tự động ('payment'|'attendance'|'comment') có đang bật không? */

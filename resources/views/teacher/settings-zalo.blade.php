@@ -10,6 +10,6 @@
 </div>
 
 <div id="zalo-body" data-partial-url="{{ route('teacher.settings.zalo.partial') }}">
-  @include('teacher.partials.settings-zalo-body', compact('me','students','webhookUrl'))
+  @include('teacher.partials.settings-zalo-body')
 </div>
 @endsection

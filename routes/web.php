@@ -134,9 +134,12 @@ Route::middleware(['auth', 'active.sub'])->group(function () {
     // Cài đặt thông báo Zalo (mỗi giáo viên 1 bot token riêng)
     Route::get('/settings/zalo', [TeacherController::class, 'zaloSettings'])->name('teacher.settings.zalo');
     Route::get('/settings/zalo/partial', [TeacherController::class, 'zaloSettingsPartial'])->name('teacher.settings.zalo.partial');
-    Route::post('/settings/zalo/save', [TeacherController::class, 'zaloSaveSettings'])->name('teacher.settings.zalo.save');
     Route::post('/settings/zalo/types', [TeacherController::class, 'zaloSaveTypes'])->name('teacher.settings.zalo.types');
-    Route::post('/settings/zalo/disconnect', [TeacherController::class, 'zaloDisconnect'])->name('teacher.settings.zalo.disconnect');
+    // Quản lý nhiều bot (xoay bot khi vượt ~50 người/bot)
+    Route::post('/settings/zalo/bots', [TeacherController::class, 'zaloAddBot'])->name('teacher.settings.zalo.bot.add');
+    Route::post('/settings/zalo/bots/{bot}/update', [TeacherController::class, 'zaloUpdateBot'])->name('teacher.settings.zalo.bot.update');
+    Route::post('/settings/zalo/bots/{bot}/toggle', [TeacherController::class, 'zaloToggleBot'])->name('teacher.settings.zalo.bot.toggle');
+    Route::post('/settings/zalo/bots/{bot}/remove', [TeacherController::class, 'zaloRemoveBot'])->name('teacher.settings.zalo.bot.remove');
     Route::post('/settings/zalo/students/{id}/reset', [TeacherController::class, 'zaloResetStudentLink'])->name('teacher.settings.zalo.student.reset');
 
     // AJAX

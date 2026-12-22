@@ -16,6 +16,8 @@ use App\Models\Student;
 use App\Models\StudentComment;
 use App\Models\StudentSession;
 use App\Models\User;
+use App\Models\ZaloBotAccount;
+use App\Models\ZaloLog;
 use App\Services\ZaloBot;
 use App\Support\Csv;
 use Illuminate\Http\Request;
@@ -2471,7 +2473,7 @@ class TeacherController extends Controller
         return view('teacher.partials.settings-zalo-body', $this->zaloData());
     }
 
-    /** Dữ liệu trang Zalo: giáo viên + danh sách HS + URL webhook. */
+    /** Dữ liệu trang Zalo: giáo viên + danh sách HS + URL webhook + thống kê hạn mức. */
     private function zaloData(): array
     {
         $teacher = $this->owner();
@@ -2481,37 +2483,159 @@ class TeacherController extends Controller
             ->orderBy('full_name')
             ->get();
 
+        $bots = $teacher->zaloBots()->orderBy('position')->orderBy('id')->get();
+
+        // Số người đã liên kết + số tin đã gửi tháng này, theo từng bot (1 truy vấn mỗi loại).
+        $linkedByBot = Student::where('teacher_id', $teacher->id)
+            ->whereNotNull('zalo_chat_id')
+            ->whereNotNull('zalo_bot_id')
+            ->selectRaw('zalo_bot_id, COUNT(*) as c')
+            ->groupBy('zalo_bot_id')
+            ->pluck('c', 'zalo_bot_id');
+
+        $sentByBot = ZaloLog::where('teacher_id', $teacher->id)
+            ->where('direction', 'out')
+            ->where('created_at', '>=', now()->startOfMonth())
+            ->selectRaw('zalo_bot_id, COUNT(*) as c')
+            ->groupBy('zalo_bot_id')
+            ->pluck('c', 'zalo_bot_id');
+
+        $botRows = $bots->map(function ($bot) use ($linkedByBot, $sentByBot) {
+            $linked = (int) ($linkedByBot[$bot->id] ?? 0);
+            $sent = (int) ($sentByBot[$bot->id] ?? 0);
+
+            return [
+                'bot' => $bot,
+                'linked' => $linked,
+                'capacity' => (int) $bot->capacity,
+                'peoplePercent' => $bot->capacity > 0 ? min(100, (int) round($linked / $bot->capacity * 100)) : 0,
+                'sentThisMonth' => $sent,
+            ];
+        });
+
+        $activeBot = $teacher->activeZaloBot();
+
         return [
             'me' => $teacher,
             'students' => $students,
-            'webhookUrl' => $teacher->zalo_webhook_id
-                ? route('zalo.webhook', ['wid' => $teacher->zalo_webhook_id])
-                : null,
+            'bots' => $botRows,
+            'activeBotId' => $activeBot?->id,
+            'webhookBase' => url('/zalo/webhook'),
+            'zaloStats' => $this->zaloStats($teacher->id),
         ];
     }
 
     /**
-     * Lưu cài đặt KẾT NỐI bot trong 1 form: token (nếu nhập), bật/tắt gửi tin, link bot (Deeplink);
-     * đồng thời tự đăng ký lại webhook theo URL hiện tại. (Loại tin tự động lưu riêng ở zaloSaveTypes.)
+     * Thống kê tổng Zalo của giáo viên: số tin đã gửi trong tháng (cộng mọi bot),
+     * phân loại tin, và số người đã tương tác với bot.
      */
-    public function zaloSaveSettings(Request $request)
+    private function zaloStats(int $teacherId): array
+    {
+        $monthStart = now()->startOfMonth();
+
+        $sentThisMonth = ZaloLog::where('teacher_id', $teacherId)
+            ->where('direction', 'out')
+            ->where('created_at', '>=', $monthStart)
+            ->count();
+
+        $byKind = ZaloLog::where('teacher_id', $teacherId)
+            ->where('direction', 'out')
+            ->where('created_at', '>=', $monthStart)
+            ->selectRaw('kind, COUNT(*) as c')
+            ->groupBy('kind')
+            ->pluck('c', 'kind')
+            ->toArray();
+
+        $interactedPeople = (int) ZaloLog::where('teacher_id', $teacherId)
+            ->where('direction', 'in')
+            ->whereNotNull('chat_id')
+            ->distinct()
+            ->count('chat_id');
+
+        return [
+            'sentThisMonth' => $sentThisMonth,
+            'byKind' => $byKind,
+            'interactedPeople' => $interactedPeople,
+            'monthLabel' => now()->format('m/Y'),
+        ];
+    }
+
+    /**
+     * Thêm 1 bot mới: nhập token (bắt buộc) + Deeplink + giới hạn người.
+     * Validate token qua getMe, tạo webhook id/secret riêng, rồi đăng ký webhook.
+     */
+    public function zaloAddBot(Request $request)
     {
         $data = $request->validate([
-            'zalo_bot_token' => ['nullable', 'string', 'min:10', 'max:255'],
+            'name' => ['nullable', 'string', 'max:120'],
+            'zalo_bot_token' => ['required', 'string', 'min:10', 'max:255'],
             'zalo_bot_link' => ['nullable', 'url', 'max:500'],
+            'capacity' => ['nullable', 'integer', 'min:1', 'max:10000'],
         ]);
         $teacher = $this->owner();
-        $bot = app(ZaloBot::class);
+        $api = app(ZaloBot::class);
+
+        $token = trim($data['zalo_bot_token']);
+        $me = $api->getMe($token);
+        if (($me['ok'] ?? false) !== true) {
+            return $this->respondError(
+                $request,
+                'zalo_bot_token',
+                'Token không hợp lệ hoặc không kết nối được Zalo. Kiểm tra lại token từ Zalo Bot Creator.',
+                route('teacher.settings.zalo')
+            );
+        }
+
+        $webhookId = Str::random(32);
+        $bot = $teacher->zaloBots()->create([
+            'name' => trim($data['name'] ?? '') ?: ($me['result']['account_name'] ?? null),
+            'bot_token' => $token,
+            'bot_link' => $data['zalo_bot_link'] ?? null,
+            'webhook_id' => $webhookId,
+            'webhook_secret' => Str::random(48),
+            'capacity' => (int) ($data['capacity'] ?? 50),
+            'enabled' => true,
+            'position' => (int) ($teacher->zaloBots()->max('position') ?? 0) + 1,
+        ]);
+
+        $msg = 'Đã thêm bot' . ($bot->name ? ' "' . $bot->name . '"' : '') . '.';
+        $hook = $api->setWebhook(
+            $token,
+            route('zalo.webhook', ['wid' => $webhookId]),
+            $bot->webhook_secret
+        );
+        if (($hook['ok'] ?? false) !== true) {
+            $msg .= ' (Webhook chưa đăng ký được — cần domain HTTPS công khai; vào lại bấm "Đăng ký webhook".)';
+        }
+
+        return $this->respondOk($request, $msg, route('teacher.settings.zalo'));
+    }
+
+    /** Cập nhật 1 bot: tên quản lý + token (tuỳ chọn) + Deeplink + giới hạn; đăng ký lại webhook. */
+    public function zaloUpdateBot(Request $request, int $bot)
+    {
+        $data = $request->validate([
+            'name' => ['nullable', 'string', 'max:120'],
+            'zalo_bot_token' => ['nullable', 'string', 'min:10', 'max:255'],
+            'zalo_bot_link' => ['nullable', 'url', 'max:500'],
+            'capacity' => ['nullable', 'integer', 'min:1', 'max:10000'],
+            'enabled' => ['nullable', 'boolean'],
+        ]);
+        $teacher = $this->owner();
+        $botModel = $teacher->zaloBots()->findOrFail($bot);
+        $api = app(ZaloBot::class);
 
         $update = [
-            'zalo_bot_link' => $data['zalo_bot_link'] ?? null,
-            'zalo_enabled' => true, // thông báo mặc định luôn bật khi còn kết nối (tắt = Ngắt kết nối)
+            'name' => trim($data['name'] ?? '') ?: $botModel->name,
+            'bot_link' => $data['zalo_bot_link'] ?? null,
+            'capacity' => (int) ($data['capacity'] ?? $botModel->capacity),
+            'enabled' => $request->boolean('enabled'),
         ];
 
-        // Nhập token mới → validate qua getMe rồi lưu + đảm bảo webhook id/secret.
-        $newToken = trim((string) ($data['zalo_bot_token'] ?? ''));
+        // Chỉ đổi token khi người dùng nhập token mới (để trống = giữ nguyên).
+        $newToken = isset($data['zalo_bot_token']) ? trim($data['zalo_bot_token']) : '';
         if ($newToken !== '') {
-            $me = $bot->getMe($newToken);
+            $me = $api->getMe($newToken);
             if (($me['ok'] ?? false) !== true) {
                 return $this->respondError(
                     $request,
@@ -2520,22 +2644,22 @@ class TeacherController extends Controller
                     route('teacher.settings.zalo')
                 );
             }
-            $update['zalo_bot_token'] = $newToken;
-            $update['zalo_bot_name'] = $me['result']['account_name'] ?? null;
-            $update['zalo_webhook_id'] = $teacher->zalo_webhook_id ?: Str::random(32);
-            $update['zalo_webhook_secret'] = $teacher->zalo_webhook_secret ?: Str::random(48);
+            $update['bot_token'] = $newToken;
+            if (trim($data['name'] ?? '') === '' && ! $botModel->name) {
+                $update['name'] = $me['result']['account_name'] ?? $botModel->name;
+            }
         }
 
-        $teacher->update($update);
-        $teacher->refresh();
+        $effectiveToken = $newToken !== '' ? $newToken : $botModel->bot_token;
+        $botModel->update($update);
 
-        // Tự đăng ký lại webhook (URL hiện tại) nếu đã có bot — lo luôn trường hợp đổi domain/tunnel.
-        $msg = 'Đã lưu cài đặt Zalo.';
-        if ($teacher->zalo_bot_token && $teacher->zalo_webhook_id) {
-            $hook = $bot->setWebhook(
-                $teacher->zalo_bot_token,
-                route('zalo.webhook', ['wid' => $teacher->zalo_webhook_id]),
-                $teacher->zalo_webhook_secret
+        // Đăng ký lại webhook theo domain hiện tại (phòng đổi domain/tunnel hoặc đổi token).
+        $msg = 'Đã cập nhật bot.';
+        if ($effectiveToken) {
+            $hook = $api->setWebhook(
+                $effectiveToken,
+                route('zalo.webhook', ['wid' => $botModel->webhook_id]),
+                $botModel->webhook_secret
             );
             if (($hook['ok'] ?? false) !== true) {
                 $msg .= ' (Webhook chưa đăng ký được — cần domain HTTPS công khai.)';
@@ -2543,6 +2667,20 @@ class TeacherController extends Controller
         }
 
         return $this->respondOk($request, $msg, route('teacher.settings.zalo'));
+    }
+
+    /** Bật / tắt 1 bot. Bot tắt: không nhận phụ huynh mới, không gửi thông báo. */
+    public function zaloToggleBot(Request $request, int $bot)
+    {
+        $teacher = $this->owner();
+        $botModel = $teacher->zaloBots()->findOrFail($bot);
+        $botModel->update(['enabled' => ! $botModel->enabled]);
+
+        return $this->respondOk(
+            $request,
+            $botModel->enabled ? 'Đã bật bot.' : 'Đã tắt bot.',
+            route('teacher.settings.zalo')
+        );
     }
 
     /** Lưu cờ bật/tắt từng loại thông báo tự động. */
@@ -2664,19 +2802,24 @@ class TeacherController extends Controller
     }
 
     /** Ngắt kết nối bot: gỡ webhook + xoá token, tắt thông báo. */
-    public function zaloDisconnect(Request $request)
+    /** Xoá 1 bot: gỡ webhook, huỷ liên kết các phụ huynh đang gắn bot đó, rồi xoá bot. */
+    public function zaloRemoveBot(Request $request, int $bot)
     {
         $teacher = $this->owner();
-        if ($teacher->zalo_bot_token) {
-            app(ZaloBot::class)->deleteWebhook($teacher->zalo_bot_token);
-        }
-        $teacher->update([
-            'zalo_bot_token' => null,
-            'zalo_bot_name' => null,
-            'zalo_enabled' => false,
-        ]);
+        $botModel = $teacher->zaloBots()->findOrFail($bot);
 
-        return $this->respondOk($request, 'Đã ngắt kết nối bot Zalo.', route('teacher.settings.zalo'));
+        if ($botModel->bot_token) {
+            app(ZaloBot::class)->deleteWebhook($botModel->bot_token);
+        }
+
+        // Các phụ huynh đang gắn bot này sẽ mất kết nối → cần đăng ký lại qua bot khác.
+        Student::where('teacher_id', $teacher->id)
+            ->where('zalo_bot_id', $botModel->id)
+            ->update(['zalo_chat_id' => null, 'zalo_linked_at' => null, 'zalo_bot_id' => null]);
+
+        $botModel->delete();
+
+        return $this->respondOk($request, 'Đã xoá bot. Phụ huynh đang dùng bot này cần đăng ký lại.', route('teacher.settings.zalo'));
     }
 
     /** Huỷ liên kết Zalo của 1 học sinh (xoá chat_id). */

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Student;
 use App\Models\User;
+use App\Models\ZaloBotAccount;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -11,20 +12,37 @@ class ZaloParentLinkTest extends TestCase
 {
     use RefreshDatabase;
 
+    private ?ZaloBotAccount $lastBot = null;
+
     private function teacher(array $overrides = []): User
     {
-        return User::create(array_merge([
+        $u = User::create([
             'name' => 'GV', 'email' => 'gv'.uniqid().'@t.local', 'password' => 'x', 'role' => 'owner',
-            'zalo_bot_token' => 'TOK', 'zalo_bot_name' => 'Bot', 'zalo_bot_link' => 'https://zalo.me/mybot',
-            'zalo_enabled' => true,
-        ], $overrides));
+        ]);
+
+        $this->lastBot = ZaloBotAccount::create([
+            'teacher_id' => $u->id, 'name' => 'Bot', 'bot_token' => 'TOK',
+            'bot_link' => array_key_exists('zalo_bot_link', $overrides) ? $overrides['zalo_bot_link'] : 'https://zalo.me/mybot',
+            'webhook_id' => 'wid'.uniqid(), 'webhook_secret' => 's', 'capacity' => 50,
+            'enabled' => array_key_exists('zalo_enabled', $overrides) ? (bool) $overrides['zalo_enabled'] : true,
+            'position' => 1,
+        ]);
+
+        return $u;
     }
 
     private function student(User $teacher, array $overrides = []): Student
     {
-        return Student::create(array_merge([
+        $o = array_merge([
             'teacher_id' => $teacher->id, 'full_name' => 'Bé A', 'student_code' => 'BEA'.random_int(100, 999),
-        ], $overrides));
+        ], $overrides);
+
+        // Học sinh đã liên kết (test truyền zalo_chat_id) → gắn vào bot vừa tạo.
+        if (! empty($o['zalo_chat_id']) && empty($o['zalo_bot_id']) && $this->lastBot) {
+            $o['zalo_bot_id'] = $this->lastBot->id;
+        }
+
+        return Student::create($o);
     }
 
     public function test_qr_endpoint_returns_png_when_configured(): void

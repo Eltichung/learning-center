@@ -51,16 +51,27 @@ class ZaloBot
         return $this->call($token, 'getMe');
     }
 
-    /** Gửi tin nhắn văn bản (1–2000 ký tự). */
-    public function sendMessage(string $token, string $chatId, string $text): array
+    /**
+     * Gửi tin nhắn văn bản (1–2000 ký tự).
+     *
+     * Truyền $teacherId (+$kind) để ghi vào nhật ký zalo_logs phục vụ thống kê hạn mức
+     * 3000 tin/tháng. Chỉ ghi khi Zalo nhận (ok=true).
+     */
+    public function sendMessage(string $token, string $chatId, string $text, ?int $teacherId = null, ?string $kind = null, ?int $botId = null): array
     {
         // Zalo giới hạn 2000 ký tự — cắt an toàn theo ký tự đa byte.
         $text = mb_substr($text, 0, 2000);
 
-        return $this->call($token, 'sendMessage', [
+        $res = $this->call($token, 'sendMessage', [
             'chat_id' => $chatId,
             'text' => $text,
         ]);
+
+        if ($teacherId !== null && ($res['ok'] ?? false) === true) {
+            \App\Models\ZaloLog::record($teacherId, 'out', $chatId, $kind, $botId);
+        }
+
+        return $res;
     }
 
     /** Đăng ký webhook nhận tin đến. */
@@ -91,21 +102,26 @@ class ZaloBot
             return;
         }
 
+        // Gửi qua ĐÚNG bot mà phụ huynh đã liên kết (mỗi HS gắn 1 bot).
+        $bot = $student->zaloBot; // App\Models\ZaloBotAccount
+        if (! $bot || ! $bot->enabled || empty($bot->bot_token)) {
+            return;
+        }
+
         $teacher = $student->teacher; // App\Models\User
-        if (! $teacher || ! $teacher->zaloActive()) {
-            return;
-        }
-
         // Tôn trọng cờ bật/tắt loại tin tự động; gửi thủ công thì truyền $type = null để bỏ qua.
-        if ($type !== null && ! $teacher->zaloNotifies($type)) {
+        if ($type !== null && $teacher && ! $teacher->zaloNotifies($type)) {
             return;
         }
 
-        $token = $teacher->zalo_bot_token;
+        $token = $bot->bot_token;
         $chatId = (string) $student->zalo_chat_id;
+        $teacherId = (int) $student->teacher_id;
+        $botId = (int) $bot->id;
+        $kind = $type; // payment | attendance | comment
 
-        dispatch(function () use ($token, $chatId, $text) {
-            $this->sendMessage($token, $chatId, $text);
+        dispatch(function () use ($token, $chatId, $text, $teacherId, $kind, $botId) {
+            $this->sendMessage($token, $chatId, $text, $teacherId, $kind, $botId);
         })->afterResponse();
     }
 
@@ -118,12 +134,12 @@ class ZaloBot
         if (! $student->zaloLinked()) {
             return false;
         }
-        $teacher = $student->teacher;
-        if (! $teacher || ! $teacher->zaloActive()) {
+        $bot = $student->zaloBot;
+        if (! $bot || ! $bot->enabled || empty($bot->bot_token)) {
             return false;
         }
 
-        $res = $this->sendMessage($teacher->zalo_bot_token, (string) $student->zalo_chat_id, $text);
+        $res = $this->sendMessage($bot->bot_token, (string) $student->zalo_chat_id, $text, (int) $student->teacher_id, 'manual', (int) $bot->id);
 
         return ($res['ok'] ?? false) === true;
     }

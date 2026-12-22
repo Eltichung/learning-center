@@ -58,13 +58,16 @@ class LookupController extends Controller
         $info = $this->studentInfo($student);
         $weeks = $this->buildWeeks($student, 1, 1);
 
-        // Nhận thông báo Zalo:
-        //  - zaloReady: GV đã bật bot + có link bot + HS CHƯA liên kết → hiện nút mời đăng ký.
-        //  - zaloLinked: HS ĐÃ liên kết (GV còn bật bot) → hiện huy hiệu "đã đăng ký".
+        // Nhận thông báo Zalo (nhiều bot, xoay theo chỗ trống):
+        //  - Đã liên kết → hiện huy hiệu "đã đăng ký" (dùng bot mà HS đang gắn).
+        //  - Chưa liên kết → lấy bot CÒN CHỖ (activeZaloBot) để mời đăng ký; hết chỗ → không hiện.
         $teacher = $student->teacher;
         $zaloActive = $teacher && $teacher->zaloActive();
-        $zaloLinked = $zaloActive && $student->zaloLinked();
-        $zaloReady = $zaloActive && ! empty($teacher->zalo_bot_link) && ! $student->zaloLinked();
+        $linked = $student->zaloLinked();
+        $activeBot = $linked ? $student->zaloBot : ($teacher ? $teacher->activeZaloBot() : null);
+
+        $zaloLinked = $linked && $activeBot;
+        $zaloReady = ! $linked && $activeBot && ! empty($activeBot->bot_link);
         $zaloCode = $zaloReady ? $student->student_code : null;
 
         return view('parent.info', array_merge($info, $this->feeOverview($student), [
@@ -75,21 +78,22 @@ class LookupController extends Controller
             'weekIndex' => 1,
             'zaloReady' => $zaloReady,
             'zaloLinked' => $zaloLinked,
-            'zaloLink' => $zaloReady ? $teacher->zalo_bot_link : null,
+            'zaloLink' => $zaloReady ? $activeBot->bot_link : null,
             'zaloCode' => $zaloCode,
             'zaloQrUrl' => route('parent.zalo.qr', $slug),
         ]));
     }
 
-    /** Ảnh QR (PNG) mã hoá link mở bot của giáo viên — để phụ huynh quét bằng điện thoại. */
+    /** Ảnh QR (PNG) mã hoá link mở bot — bot HS đang gắn, hoặc bot còn chỗ nếu chưa liên kết. */
     public function zaloQr(Request $request, string $slug)
     {
         $student = Student::where('student_code', $slug)->with('teacher')->firstOrFail();
         $teacher = $student->teacher;
-        abort_unless($teacher && $teacher->zaloActive() && ! empty($teacher->zalo_bot_link), 404);
+        $bot = $student->zaloLinked() ? $student->zaloBot : ($teacher ? $teacher->activeZaloBot() : null);
+        abort_unless($bot && ! empty($bot->bot_link), 404);
 
         $qr = new QrCode(
-            data: $teacher->zalo_bot_link,
+            data: $bot->bot_link,
             errorCorrectionLevel: ErrorCorrectionLevel::Medium,
             size: 320,
             margin: 12,
