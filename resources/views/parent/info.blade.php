@@ -11,7 +11,7 @@
     <h2>{{ $student->full_name }}</h2>
   </div>
   @if ($zaloReady ?? false)
-    <button type="button" class="zalo-bell" onclick="openZaloModal()">🔔 Theo dõi thông báo</button>
+    <button type="button" class="zalo-bell" onclick="openZaloModal()">🔔 Click đăng kí thông báo</button>
   @elseif ($zaloLinked ?? false)
     <span class="zalo-bell zalo-bell-done">✅ Đã kết nối Zalo</span>
   @endif

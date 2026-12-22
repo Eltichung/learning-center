@@ -32,7 +32,7 @@ class ZaloParentLinkTest extends TestCase
         $t = $this->teacher();
         $s = $this->student($t);
 
-        $res = $this->get("/search/{$s->student_code}/zalo-qr.png");
+        $res = $this->get("/search/{$s->student_code}/zalo-qr");
 
         $res->assertOk();
         $this->assertSame('image/png', $res->headers->get('Content-Type'));
@@ -44,7 +44,7 @@ class ZaloParentLinkTest extends TestCase
         $t = $this->teacher();
         $s = $this->student($t);
 
-        $this->get("/search/{$s->student_code}/zalo-qr.png?dl=1")
+        $this->get("/search/{$s->student_code}/zalo-qr?dl=1")
             ->assertOk()
             ->assertHeader('Content-Disposition', 'attachment; filename="zalo-bot-qr.png"');
     }
@@ -54,7 +54,7 @@ class ZaloParentLinkTest extends TestCase
         $t = $this->teacher(['zalo_bot_link' => null]);
         $s = $this->student($t);
 
-        $this->get("/search/{$s->student_code}/zalo-qr.png")->assertNotFound();
+        $this->get("/search/{$s->student_code}/zalo-qr")->assertNotFound();
     }
 
     public function test_qr_404_when_zalo_disabled(): void
@@ -62,7 +62,7 @@ class ZaloParentLinkTest extends TestCase
         $t = $this->teacher(['zalo_enabled' => false]);
         $s = $this->student($t);
 
-        $this->get("/search/{$s->student_code}/zalo-qr.png")->assertNotFound();
+        $this->get("/search/{$s->student_code}/zalo-qr")->assertNotFound();
     }
 
     public function test_parent_page_shows_bell_and_code_when_ready(): void
