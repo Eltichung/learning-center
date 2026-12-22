@@ -319,7 +319,7 @@
   .qr-dl{display:inline-block;width:100%;padding:12px;font-size:14px;text-decoration:none;text-align:center}
 
   /* Nút "Nhận thông báo" ở header + modal Zalo */
-  .zalo-bell{position:absolute;top:14px;right:14px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.5);color:#fff;font-size:12px;font-weight:600;padding:7px 11px;border-radius:999px;cursor:pointer;line-height:1;backdrop-filter:blur(2px);white-space:nowrap}
+  .zalo-bell{position:absolute;top:14px;right:14px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.5);color:#fff;font-size:10.5px;font-weight:600;padding:6px 10px;border-radius:999px;cursor:pointer;line-height:1;backdrop-filter:blur(2px);white-space:nowrap}
   .zalo-bell:hover{background:rgba(255,255,255,.3)}
   .zalo-bell-done{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.55);cursor:default}
   .zalo-bell-done:hover{background:rgba(255,255,255,.22)}

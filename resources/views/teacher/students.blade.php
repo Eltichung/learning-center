@@ -8,6 +8,8 @@
 @media(min-width:641px){
   #students-list table.tbl-fixed{table-layout:fixed}
   #students-list table.tbl-fixed td{overflow:hidden;vertical-align:middle}
+  /* Ô "Học sinh" chứa icon tooltip — không cắt để tooltip hiện đủ (tên vẫn cắt nhờ .stud b) */
+  #students-list table.tbl-fixed td.cardhead{overflow:visible}
   #students-list table.tbl-fixed td.cardact{white-space:nowrap}
   #students-list table.tbl-fixed .stud{min-width:0}
   #students-list table.tbl-fixed .stud > div{min-width:0}
