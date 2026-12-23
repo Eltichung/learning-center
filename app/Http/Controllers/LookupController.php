@@ -15,13 +15,6 @@ use Illuminate\Support\Carbon;
 
 class LookupController extends Controller
 {
-    /**
-     * Số ngày cuối tháng mà tháng hiện tại được coi như ĐÃ CHỐT.
-     * Trong khoảng này phụ huynh thấy luôn tiền tháng này ở mục "cần đóng",
-     * không phải đợi sang tháng sau. 2 = ngày áp chót + ngày cuối tháng.
-     */
-    private const FEE_CLOSE_DAYS = 2;
-
     /* Trang tra cứu (nhập mã) */
     public function search()
     {
@@ -267,114 +260,20 @@ class LookupController extends Controller
         return 'Tháng ' . (int) $m . '/' . $y;
     }
 
-    /** Hôm nay đã nằm trong cửa sổ chốt sớm cuối tháng chưa? */
+    /* Các quy tắc "chốt tháng / tạm tính" dùng CHUNG với thông báo — xem App\Support\Fees. */
     private function inFeeCloseWindow(): bool
     {
-        $today = now();
-
-        return $today->day > $today->daysInMonth - self::FEE_CLOSE_DAYS;
+        return \App\Support\Fees::inFeeCloseWindow();
     }
 
-    /**
-     * Số buổi trong tháng CHƯA điểm danh, tính từ hôm nay đến hết tháng.
-     * Buổi đã điểm danh / đã báo nghỉ / đã xoá thì không tính — chúng không làm tiền đổi nữa.
-     * Dùng cho ghi chú "số tiền có thể thay đổi" khi đã chốt sớm.
-     */
     private function pendingSessionsThisMonth(Student $student): int
     {
-        $today = now()->startOfDay();
-        $eom = now()->endOfMonth()->startOfDay();
-        $fmt = fn ($t) => $t ? Carbon::parse($t)->format('H:i:s') : '';
-
-        // Buổi đã tạo trong khoảng (kể cả xoá mềm) — khớp theo class|ngày|giờ
-        $existing = ClassSession::withTrashed()
-            ->whereIn('class_id', $student->classStudents->pluck('class_id'))
-            ->whereBetween('date', [$today->toDateString(), $eom->toDateString()])
-            ->get();
-
-        $byKey = [];
-        foreach ($existing as $s) {
-            $byKey[$s->class_id.'|'.Carbon::parse($s->date)->toDateString().'|'.$fmt($s->start_time)] = $s;
-        }
-
-        // Buổi đã chốt rồi thì tiền không đổi nữa
-        $settled = fn ($s) => $s->trashed() || $s->attendance_submitted_at || $s->type === 'off';
-
-        $pending = 0;
-        $seen = [];
-
-        // 1) Slot từ lịch cố định của các lớp còn đang học
-        foreach ($student->classStudents as $cs) {
-            if (($cs->status ?? 'active') !== 'active') {
-                continue;
-            }
-            foreach (optional($cs->classroom)->schedules ?? [] as $sch) {
-                for ($d = $today->copy(); $d->lte($eom); $d->addDay()) {
-                    if ($d->dayOfWeekIso !== (int) $sch->weekday) {
-                        continue;
-                    }
-                    $key = $cs->class_id.'|'.$d->toDateString().'|'.$fmt($sch->start_time);
-                    $seen[$key] = true;
-                    $s = $byKey[$key] ?? null;
-                    if ($s && $settled($s)) {
-                        continue;
-                    }
-                    $pending++;
-                }
-            }
-        }
-
-        // 2) Buổi bù / tạo thủ công không nằm trong lịch cố định
-        foreach ($existing as $s) {
-            $key = $s->class_id.'|'.Carbon::parse($s->date)->toDateString().'|'.$fmt($s->start_time);
-            if (isset($seen[$key]) || $settled($s)) {
-                continue;
-            }
-            $pending++;
-        }
-
-        return $pending;
+        return \App\Support\Fees::pendingSessionsThisMonth($student);
     }
 
-    /**
-     * Tháng hiện tại CÒN ĐANG DIỄN RA? = vẫn còn buổi học (lịch cố định hoặc buổi bù)
-     * từ hôm nay đến hết tháng. Hết buổi rồi thì coi như đã chốt dù chưa sang tháng mới.
-     *
-     * Ngoại lệ: trong FEE_CLOSE_DAYS ngày cuối tháng luôn coi là đã chốt, kể cả còn
-     * buổi học — để phụ huynh thấy tiền tháng này trong "cần đóng" trước khi hết tháng.
-     * Khi đó trang hiện thêm ghi chú số buổi chưa diễn ra (feePendingSessions).
-     */
     private function currentMonthOngoing(Student $student): bool
     {
-        $today = now()->startOfDay();
-        $eom = now()->endOfMonth()->startOfDay();
-
-        // 2 ngày cuối tháng: chốt sớm, không chờ sang tháng mới.
-        if ($this->inFeeCloseWindow()) {
-            return false;
-        }
-
-        // Các thứ trong tuần có lịch cố định (chỉ lớp còn đang học).
-        $weekdays = [];
-        foreach ($student->classStudents as $cs) {
-            if (($cs->status ?? 'active') !== 'active') {
-                continue;
-            }
-            foreach (optional($cs->classroom)->schedules ?? [] as $sch) {
-                $weekdays[(int) $sch->weekday] = true;
-            }
-        }
-        for ($d = $today->copy(); $d->lte($eom); $d->addDay()) {
-            if (isset($weekdays[$d->dayOfWeekIso])) {
-                return true;
-            }
-        }
-
-        // Hoặc còn buổi học bù (một lần) trong tháng kể từ hôm nay.
-        return ClassSession::whereIn('class_id', $student->classStudents->pluck('class_id'))
-            ->where('type', 'makeup')
-            ->whereBetween('date', [$today->toDateString(), $eom->toDateString()])
-            ->exists();
+        return \App\Support\Fees::currentMonthOngoing($student);
     }
 
     /** Tổng quan học phí (phân bổ FIFO) cho card + trang chi tiết. */
@@ -387,11 +286,14 @@ class LookupController extends Controller
         $cur = $alloc[$curYm] ?? (object) ['charged' => 0, 'paid' => 0, 'owed' => 0];
         // Tháng được coi là "đang diễn ra" = tháng hiện tại VÀ còn buổi học sắp tới.
         $ongoingYm = $this->currentMonthOngoing($student) ? $curYm : null;
+        // Đã chốt sớm cuối tháng nhưng còn buổi chưa diễn ra → tháng hiện tại là "tạm tính".
+        $pendingSessions = $this->inFeeCloseWindow() ? $this->pendingSessionsThisMonth($student) : 0;
 
         $unpaidMonths = $monthsDesc->filter(fn ($ym) => $alloc[$ym]->owed > 0)
             ->map(fn ($ym) => (object) [
                 'ym' => $ym, 'label' => $this->ymLabel($ym),
                 'owed' => (int) $alloc[$ym]->owed, 'isOngoing' => $ym === $ongoingYm,
+                'provisional' => $ym === $curYm && $ym !== $ongoingYm && $pendingSessions > 0,
             ])->values();
 
         // Nợ các tháng ĐÃ CHỐT — loại tháng đang diễn ra (tháng đã học xong vẫn được tính vào đây).
@@ -411,9 +313,6 @@ class LookupController extends Controller
                 ];
             }
         }
-
-        // Đã chốt sớm nhưng trong tháng vẫn còn buổi chưa điểm danh → tiền còn có thể tăng.
-        $pendingSessions = $this->inFeeCloseWindow() ? $this->pendingSessionsThisMonth($student) : 0;
 
         return [
             'feeClosedEarly' => $this->inFeeCloseWindow(),

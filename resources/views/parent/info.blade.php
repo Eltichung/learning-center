@@ -57,7 +57,7 @@
       <div class="fee-prev-h">Học phí các tháng trước chưa đóng</div>
       <div class="fee-prev">
         @foreach ($feePrevUnpaidMonths as $um)
-          <div class="fee-prev-row"><span>{{ $um->label }}</span><b>{{ Money::vnd($um->owed) }}</b></div>
+          <div class="fee-prev-row"><span>{{ $um->label }}{{ ($um->provisional ?? false) ? ' (Tạm tính)' : '' }}</span><b>{{ Money::vnd($um->owed) }}</b></div>
         @endforeach
         <div class="fee-prev-row total"><span>Tổng cần đóng</span><b>{{ Money::vnd($feePrevOwed) }}</b></div>
       </div>
@@ -71,10 +71,10 @@
       <div class="fee-cur-hint"><span>📅 {{ $feeCurrentLabel }} đang diễn ra</span><span>xem chi tiết ↓</span></div>
     @endif
 
-    {{-- Đã chốt sớm cuối tháng nhưng còn buổi chưa học → báo trước là số tiền còn có thể tăng --}}
+    {{-- Chốt sớm cuối tháng nhưng còn buổi học chưa diễn ra → báo rõ: chưa tính vào tổng, chỉ tăng sau khi điểm danh --}}
     @if (($feeClosedEarly ?? false) && ($feePendingSessions ?? 0) > 0)
       <div class="fee-pending-note">
-        ⏳ {{ $feeCurrentLabel }} còn <b>{{ $feePendingSessions }} buổi</b> chưa diễn ra — số tiền có thể thay đổi.
+        ⏳ {{ $feeCurrentLabel }} còn <b>{{ $feePendingSessions }} buổi học chưa diễn ra</b> — chưa tính vào tổng cần thanh toán. Học phí chỉ tăng sau khi điểm danh.
       </div>
     @endif
 

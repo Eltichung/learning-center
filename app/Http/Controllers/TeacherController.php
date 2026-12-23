@@ -1552,16 +1552,9 @@ class TeacherController extends Controller
         $msg = 'Đã ghi nhận ' . \App\Support\Money::vnd($data['amount']) . ' từ ' . $student->full_name
             . ' · công nợ còn lại: ' . ($balance > 0 ? \App\Support\Money::vnd($balance) : 'đã đóng đủ ✓');
 
-        // Báo Zalo cho phụ huynh — chỉ gửi khi CÒN NỢ (đóng đủ thì không bắn tin).
-        if ($balance > 0) {
-            $unpaidLines = collect(\App\Support\Fees::unpaidMonths($student))
-                ->map(fn ($m) => '• ' . $m['label'] . ': ' . \App\Support\Money::vnd($m['owed']))
-                ->implode("\n");
-            $zaloMsg = '💰 Học phí của ' . $student->full_name;
-            if ($unpaidLines !== '') {
-                $zaloMsg .= "\n\nHọc phí các tháng chưa đóng:\n" . $unpaidLines;
-            }
-            $zaloMsg .= "\nTổng cần đóng: " . \App\Support\Money::vnd($balance);
+        // Báo Zalo cho phụ huynh — chỉ gửi khi CÒN NỢ các tháng ĐÃ CHỐT
+        // (tháng đang diễn ra chưa tới kỳ đòi thì buildFeeNoticeMessage trả null → không bắn tin).
+        if ($balance > 0 && ($zaloMsg = $this->buildFeeNoticeMessage($student))) {
             app(ZaloBot::class)->notifyStudent($student, $zaloMsg, 'payment');
         }
 
@@ -2762,6 +2755,58 @@ class TeacherController extends Controller
         return $this->respondOk($request, implode(' · ', $parts) . '.', route('teacher.students'));
     }
 
+    /**
+     * Soạn tin nhắc học phí theo quy tắc chốt tháng (dùng chung màn phụ huynh):
+     *  - Chỉ liệt kê các tháng ĐÃ CHỐT còn nợ; loại tháng hiện tại khi còn đang diễn ra.
+     *  - 2 ngày cuối tháng: đưa tháng hiện tại vào, gắn "(tạm tính)" khi còn buổi chưa học.
+     *  - Kèm link màn hình chi tiết của phụ huynh.
+     * Trả null khi không có tháng đã chốt còn nợ (chưa tới kỳ đòi) → không gửi.
+     */
+    private function buildFeeNoticeMessage(Student $student): ?string
+    {
+        $notice = \App\Support\Fees::unpaidMonthsForNotice($student);
+        if (empty($notice['months'])) {
+            return null;
+        }
+
+        $lines = collect($notice['months'])
+            ->map(function ($m) {
+                if ($m['provisional']) {
+                    $mm = (int) explode('-', $m['ym'])[1];
+
+                    return '• ' . $m['label'] . ' (Tạm tính): ' . \App\Support\Money::vnd($m['owed'])
+                        . ' (sẽ được cập nhật sau các buổi học còn lại trong tháng ' . $mm . ')';
+                }
+
+                return '• ' . $m['label'] . ': ' . \App\Support\Money::vnd($m['owed']);
+            })
+            ->implode("\n");
+
+        $msg = '💰 Học phí của ' . $student->full_name
+            . "\n\nHọc phí các tháng chưa đóng:\n" . $lines
+            . "\nTổng cần đóng: " . \App\Support\Money::vnd($notice['total']);
+
+        if (collect($notice['months'])->contains('provisional', true) && ! empty($notice['pendingDetails'])) {
+            $msg .= "\n\n(*) Các buổi học CHƯA diễn ra trong tháng — CHƯA tính vào tổng cần đóng ở trên:";
+            foreach ($notice['pendingDetails'] as $p) {
+                $line = '• ' . $p->date->format('d/m') . ($p->time ? ' ' . $p->time : '');
+                if ($p->class !== '') {
+                    $line .= ' · ' . $p->class;
+                }
+                if ($p->price > 0) {
+                    $line .= ' (dự kiến ' . \App\Support\Money::vnd($p->price) . ')';
+                }
+                $msg .= "\n" . $line;
+            }
+            $msg .= "\nHọc phí chỉ tăng SAU KHI các buổi này được điểm danh.";
+        }
+
+        $msg .= "\n\n👉 Xem chi tiết học phí, điểm danh, nhận xét tại:\n"
+            . route('parent.info', $student->student_code);
+
+        return $msg;
+    }
+
     /** Nội dung tin gửi thủ công theo loại; null nếu không có gì để gửi. */
     private function buildManualZaloMessage(Student $s, string $type, string $body): ?string
     {
@@ -2772,19 +2817,7 @@ class TeacherController extends Controller
         }
 
         if ($type === 'fee') {
-            $balance = $s->balanceDue();
-            if ($balance <= 0) {
-                return null;
-            }
-            $lines = collect(\App\Support\Fees::unpaidMonths($s))
-                ->map(fn ($m) => '• ' . $m['label'] . ': ' . \App\Support\Money::vnd($m['owed']))
-                ->implode("\n");
-            $msg = '💰 Học phí của ' . $s->full_name;
-            if ($lines !== '') {
-                $msg .= "\n\nHọc phí các tháng chưa đóng:\n" . $lines;
-            }
-
-            return $msg . "\nTổng cần đóng: " . \App\Support\Money::vnd($balance);
+            return $this->buildFeeNoticeMessage($s);
         }
 
         if ($type === 'comment') {
