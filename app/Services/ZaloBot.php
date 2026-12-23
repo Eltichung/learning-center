@@ -129,7 +129,7 @@ class ZaloBot
      * Gửi NGAY (đồng bộ) cho phụ huynh 1 học sinh — dùng cho gửi thủ công để báo kết quả.
      * Bỏ qua cờ bật/tắt loại tin (GV chủ động gửi). Trả về true nếu gửi thành công.
      */
-    public function sendToStudent(Student $student, string $text): bool
+    public function sendToStudent(Student $student, string $text, string $kind = 'manual'): bool
     {
         if (! $student->zaloLinked()) {
             return false;
@@ -139,7 +139,7 @@ class ZaloBot
             return false;
         }
 
-        $res = $this->sendMessage($bot->bot_token, (string) $student->zalo_chat_id, $text, (int) $student->teacher_id, 'manual', (int) $bot->id);
+        $res = $this->sendMessage($bot->bot_token, (string) $student->zalo_chat_id, $text, (int) $student->teacher_id, $kind, (int) $bot->id);
 
         return ($res['ok'] ?? false) === true;
     }

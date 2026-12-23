@@ -17,6 +17,7 @@ use App\Models\StudentComment;
 use App\Models\StudentSession;
 use App\Models\User;
 use App\Models\ZaloBotAccount;
+use App\Models\ZaloFeeSchedule;
 use App\Models\ZaloLog;
 use App\Services\ZaloBot;
 use App\Support\Csv;
@@ -2515,6 +2516,8 @@ class TeacherController extends Controller
             'activeBotId' => $activeBot?->id,
             'webhookBase' => url('/zalo/webhook'),
             'zaloStats' => $this->zaloStats($teacher->id),
+            'feeSchedules' => $teacher->zaloFeeSchedules()
+                ->orderBy('day_of_month')->orderBy('send_time')->get(),
         ];
     }
 
@@ -2693,6 +2696,73 @@ class TeacherController extends Controller
         return $this->respondOk($request, 'Đã lưu loại thông báo tự động.', route('teacher.settings.zalo'));
     }
 
+    /* ============ Lịch TỰ ĐỘNG nhắc học phí ============ */
+
+    /** Thêm 1 mốc nhắc học phí (ngày trong tháng + giờ). */
+    public function zaloAddFeeSchedule(Request $request)
+    {
+        $data = $request->validate([
+            'day_of_month' => ['required', 'integer', 'min:1', 'max:31'],
+            'send_time' => ['required', 'date_format:H:i'],
+        ]);
+        $teacher = $this->owner();
+
+        // Tránh trùng mốc (cùng ngày + giờ).
+        $exists = $teacher->zaloFeeSchedules()
+            ->where('day_of_month', $data['day_of_month'])
+            ->where('send_time', $data['send_time'])
+            ->exists();
+        if ($exists) {
+            return $this->respondError($request, 'day_of_month', 'Mốc này đã có rồi.', route('teacher.settings.zalo'));
+        }
+
+        $teacher->zaloFeeSchedules()->create([
+            'day_of_month' => (int) $data['day_of_month'],
+            'send_time' => $data['send_time'],
+            'enabled' => true,
+        ]);
+
+        return $this->respondOk($request, 'Đã thêm mốc nhắc học phí.', route('teacher.settings.zalo'));
+    }
+
+    /** Sửa ngày/giờ của 1 mốc. */
+    public function zaloUpdateFeeSchedule(Request $request, int $schedule)
+    {
+        $data = $request->validate([
+            'day_of_month' => ['required', 'integer', 'min:1', 'max:31'],
+            'send_time' => ['required', 'date_format:H:i'],
+        ]);
+        $sch = $this->owner()->zaloFeeSchedules()->findOrFail($schedule);
+        $sch->update([
+            'day_of_month' => (int) $data['day_of_month'],
+            'send_time' => $data['send_time'],
+            'enabled' => $request->boolean('enabled'),
+        ]);
+
+        return $this->respondOk($request, 'Đã cập nhật mốc nhắc học phí.', route('teacher.settings.zalo'));
+    }
+
+    /** Bật / tắt 1 mốc. */
+    public function zaloToggleFeeSchedule(Request $request, int $schedule)
+    {
+        $sch = $this->owner()->zaloFeeSchedules()->findOrFail($schedule);
+        $sch->update(['enabled' => ! $sch->enabled]);
+
+        return $this->respondOk(
+            $request,
+            $sch->enabled ? 'Đã bật mốc nhắc học phí.' : 'Đã tắt mốc nhắc học phí.',
+            route('teacher.settings.zalo')
+        );
+    }
+
+    /** Xoá 1 mốc. */
+    public function zaloRemoveFeeSchedule(Request $request, int $schedule)
+    {
+        $this->owner()->zaloFeeSchedules()->findOrFail($schedule)->delete();
+
+        return $this->respondOk($request, 'Đã xoá mốc nhắc học phí.', route('teacher.settings.zalo'));
+    }
+
     /** Gửi tin Zalo thủ công cho phụ huynh (chọn nhiều / gửi tất cả). Chạy đồng bộ để báo kết quả. */
     public function zaloSendBulk(Request $request)
     {
@@ -2764,47 +2834,7 @@ class TeacherController extends Controller
      */
     private function buildFeeNoticeMessage(Student $student): ?string
     {
-        $notice = \App\Support\Fees::unpaidMonthsForNotice($student);
-        if (empty($notice['months'])) {
-            return null;
-        }
-
-        $lines = collect($notice['months'])
-            ->map(function ($m) {
-                if ($m['provisional']) {
-                    $mm = (int) explode('-', $m['ym'])[1];
-
-                    return '• ' . $m['label'] . ' (Tạm tính): ' . \App\Support\Money::vnd($m['owed'])
-                        . ' (sẽ được cập nhật sau các buổi học còn lại trong tháng ' . $mm . ')';
-                }
-
-                return '• ' . $m['label'] . ': ' . \App\Support\Money::vnd($m['owed']);
-            })
-            ->implode("\n");
-
-        $msg = '💰 Học phí của ' . $student->full_name
-            . "\n\nHọc phí các tháng chưa đóng:\n" . $lines
-            . "\nTổng cần đóng: " . \App\Support\Money::vnd($notice['total']);
-
-        if (collect($notice['months'])->contains('provisional', true) && ! empty($notice['pendingDetails'])) {
-            $msg .= "\n\n(*) Các buổi học CHƯA diễn ra trong tháng — CHƯA tính vào tổng cần đóng ở trên:";
-            foreach ($notice['pendingDetails'] as $p) {
-                $line = '• ' . $p->date->format('d/m') . ($p->time ? ' ' . $p->time : '');
-                if ($p->class !== '') {
-                    $line .= ' · ' . $p->class;
-                }
-                if ($p->price > 0) {
-                    $line .= ' (dự kiến ' . \App\Support\Money::vnd($p->price) . ')';
-                }
-                $msg .= "\n" . $line;
-            }
-            $msg .= "\nHọc phí chỉ tăng SAU KHI các buổi này được điểm danh.";
-        }
-
-        $msg .= "\n\n👉 Xem chi tiết học phí, điểm danh, nhận xét tại:\n"
-            . route('parent.info', $student->student_code);
-
-        return $msg;
+        return \App\Support\Fees::noticeMessage($student);
     }
 
     /** Nội dung tin gửi thủ công theo loại; null nếu không có gì để gửi. */

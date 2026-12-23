@@ -141,6 +141,11 @@ Route::middleware(['auth', 'active.sub'])->group(function () {
     Route::post('/settings/zalo/bots/{bot}/toggle', [TeacherController::class, 'zaloToggleBot'])->name('teacher.settings.zalo.bot.toggle');
     Route::post('/settings/zalo/bots/{bot}/remove', [TeacherController::class, 'zaloRemoveBot'])->name('teacher.settings.zalo.bot.remove');
     Route::post('/settings/zalo/students/{id}/reset', [TeacherController::class, 'zaloResetStudentLink'])->name('teacher.settings.zalo.student.reset');
+    // Lịch tự động nhắc học phí (nhiều mốc ngày + giờ)
+    Route::post('/settings/zalo/fee-schedules', [TeacherController::class, 'zaloAddFeeSchedule'])->name('teacher.settings.zalo.fee.add');
+    Route::post('/settings/zalo/fee-schedules/{schedule}/update', [TeacherController::class, 'zaloUpdateFeeSchedule'])->name('teacher.settings.zalo.fee.update');
+    Route::post('/settings/zalo/fee-schedules/{schedule}/toggle', [TeacherController::class, 'zaloToggleFeeSchedule'])->name('teacher.settings.zalo.fee.toggle');
+    Route::post('/settings/zalo/fee-schedules/{schedule}/remove', [TeacherController::class, 'zaloRemoveFeeSchedule'])->name('teacher.settings.zalo.fee.remove');
 
     // AJAX
     Route::get('/api/students/search', [TeacherController::class, 'searchStudents'])->name('api.students.search');

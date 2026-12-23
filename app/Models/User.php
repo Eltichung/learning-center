@@ -41,6 +41,12 @@ class User extends Authenticatable
         return $this->hasMany(ZaloBotAccount::class, 'teacher_id');
     }
 
+    /** Các mốc tự động nhắc học phí (ngày trong tháng + giờ). */
+    public function zaloFeeSchedules(): HasMany
+    {
+        return $this->hasMany(ZaloFeeSchedule::class, 'teacher_id');
+    }
+
     /** Giáo viên có ít nhất 1 bot Zalo đang bật không? */
     public function zaloActive(): bool
     {

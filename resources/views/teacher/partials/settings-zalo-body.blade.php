@@ -228,6 +228,42 @@
         if (!df.action) return;
         if (df.requestSubmit) df.requestSubmit(); else df.submit();
       };
+      // Nhập giờ kiểu 24h: tự chèn dấu ":" (vd "0830" -> "08:30")
+      window.feeSchTime = function (el) {
+        var d = el.value.replace(/\D/g, '').slice(0, 4);
+        el.value = d.length <= 2 ? d : d.slice(0, 2) + ':' + d.slice(2);
+      };
+      window.editFeeSch = function (btn) {
+        var f = document.getElementById('fee-edit-form');
+        f.action = btn.dataset.action;
+        document.getElementById('fee-edit-title').textContent = 'Sửa mốc nhắc';
+        document.getElementById('fee-edit-submit').textContent = 'Lưu thay đổi';
+        document.getElementById('fee-f-day').value = btn.dataset.day || '';
+        document.getElementById('fee-f-time').value = btn.dataset.time || '';
+        document.getElementById('fee-f-enabled').checked = btn.dataset.enabled === '1';
+        document.getElementById('fee-f-enabled-row').style.display = '';
+        document.getElementById('fee-f-delete').style.display = '';
+        document.getElementById('fee-delete-form').action = btn.dataset.remove || '';
+        openModal('m-fee-edit');
+      };
+      window.newFeeSch = function (btn) {
+        var f = document.getElementById('fee-edit-form');
+        f.action = btn.dataset.action;
+        document.getElementById('fee-edit-title').textContent = 'Thêm mốc nhắc';
+        document.getElementById('fee-edit-submit').textContent = 'Thêm mốc';
+        document.getElementById('fee-f-day').value = 5;
+        document.getElementById('fee-f-time').value = '08:00';
+        document.getElementById('fee-f-enabled').checked = true;
+        // Thêm mới: luôn bật, ẩn toggle + nút xoá.
+        document.getElementById('fee-f-enabled-row').style.display = 'none';
+        document.getElementById('fee-f-delete').style.display = 'none';
+        openModal('m-fee-edit');
+      };
+      window.deleteFeeSch = function () {
+        var df = document.getElementById('fee-delete-form');
+        if (!df.action) return;
+        if (df.requestSubmit) df.requestSubmit(); else df.submit();
+      };
     </script>
   </div>
 </div>
@@ -254,6 +290,112 @@
 </div>
 
 </div>{{-- /hàng flex Bot + Loại thông báo --}}
+
+{{-- ============ Tự động nhắc học phí ============ --}}
+@php($feeSchedules = $feeSchedules ?? collect())
+<div class="panel" style="margin-bottom:16px">
+  <div class="ph">
+    <h3>⏰ Tự động nhắc học phí ({{ $feeSchedules->count() }})</h3>
+    <button type="button" class="btn primary" style="padding:6px 12px;font-size:13px"
+            onclick="newFeeSch(this)"
+            data-action="{{ route('teacher.settings.zalo.fee.add', [], false) }}">+ Thêm mốc</button>
+  </div>
+  <div class="pb" style="padding:16px">
+    <div class="r" style="font-size:12.5px;margin-bottom:12px;line-height:1.6">
+      Đến mỗi mốc, hệ thống tự gửi tin nhắc học phí cho <b>phụ huynh còn nợ</b> (các tháng đã chốt) — nội dung giống nút gửi thủ công.
+      Chỉ gửi học sinh <b>đã liên kết Zalo</b>; ai đã đóng đủ thì bỏ qua.
+    </div>
+
+    @if ($feeSchedules->isNotEmpty())
+      <div style="overflow-x:auto">
+        <table style="width:100%;min-width:420px;border-collapse:collapse;font-size:13.5px">
+          <thead>
+            <tr class="r" style="text-align:left;font-size:11.5px;border-bottom:1px solid var(--line)">
+              <th style="padding:6px 8px;font-weight:500;width:46%">Ngày trong tháng</th>
+              <th style="padding:6px 8px;font-weight:500;width:22%">Giờ gửi</th>
+              <th style="padding:6px 8px;font-weight:500;width:18%">Trạng thái</th>
+              <th style="padding:6px 8px;text-align:right">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            @foreach ($feeSchedules as $sch)
+              <tr style="border-bottom:1px solid var(--line);{{ $sch->enabled ? '' : 'opacity:.6;' }}">
+                <td style="padding:10px 8px">Ngày <b>{{ $sch->day_of_month }}</b> hằng tháng</td>
+                <td style="padding:10px 8px;font-weight:700;letter-spacing:.5px">{{ $sch->timeLabel() }}</td>
+                <td style="padding:10px 8px">
+                  @if ($sch->enabled)
+                    <span class="chip g" style="font-size:11px">● Đang bật</span>
+                  @else
+                    <span class="chip n" style="font-size:11px">Đã tắt</span>
+                  @endif
+                </td>
+                <td style="padding:10px 8px;text-align:right">
+                  <button type="button" class="btn" style="font-size:12.5px;padding:6px 14px"
+                          onclick="editFeeSch(this)"
+                          data-action="{{ route('teacher.settings.zalo.fee.update', $sch->id, false) }}"
+                          data-remove="{{ route('teacher.settings.zalo.fee.remove', $sch->id, false) }}"
+                          data-day="{{ $sch->day_of_month }}"
+                          data-time="{{ $sch->timeLabel() }}"
+                          data-enabled="{{ $sch->enabled ? 1 : 0 }}">✏️ Sửa</button>
+                </td>
+              </tr>
+            @endforeach
+          </tbody>
+        </table>
+      </div>
+    @else
+      <div class="r" style="font-size:13px;margin-bottom:4px">Chưa có mốc nào. Bấm <b>+ Thêm mốc</b> để đặt lịch tự nhắc.</div>
+    @endif
+
+    <div class="r" style="font-size:11.5px;margin-top:12px;line-height:1.6">
+      ⚠️ Ngày 29–31 ở tháng ngắn sẽ tự lùi về ngày cuối tháng. Mỗi mốc gửi tối đa 1 lần/ngày.
+      Lưu ý: tự gửi cần quản trị bật lịch chạy nền trên máy chủ (cron).
+    </div>
+
+    {{-- ===== Popup thêm / sửa mốc ===== --}}
+    <div class="modal-backdrop" id="m-fee-edit">
+      <form class="modal" id="fee-edit-form" method="POST" action="" data-refetch="#zalo-body" data-hide-modal-on-success style="width:400px;max-width:100%">
+        @csrf
+        <div class="mh"><h3 id="fee-edit-title">Sửa mốc</h3><button type="button" class="x" onclick="closeModal(this)">&times;</button></div>
+        <div class="mb">
+          <div class="field">
+            <label>Ngày trong tháng <span style="color:var(--red)">*</span></label>
+            <input type="number" name="day_of_month" id="fee-f-day" min="1" max="31" required
+                   style="width:140px;padding:8px 10px;border:1px solid var(--line);border-radius:8px">
+            <div class="r" style="font-size:12px;margin-top:4px">Ngày 29–31 ở tháng ngắn tự lùi về ngày cuối tháng.</div>
+          </div>
+          <div class="field">
+            <label>Giờ gửi (24h) <span style="color:var(--red)">*</span></label>
+            <input type="text" name="send_time" id="fee-f-time" inputmode="numeric" maxlength="5" required
+                   pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="08:00" oninput="feeSchTime(this)"
+                   style="width:120px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;text-align:center;letter-spacing:1px;font-size:15px">
+            <div class="r" style="font-size:12px;margin-top:4px">VD 08:00 là 8 giờ sáng, 18:30 là 6 giờ 30 chiều.</div>
+          </div>
+          {{-- Bật/tắt (chỉ khi sửa) — KHÔNG dùng .field để tránh input{width:100%} --}}
+          <div id="fee-f-enabled-row" style="margin-bottom:4px">
+            <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer">
+              <input type="checkbox" name="enabled" id="fee-f-enabled" value="1"
+                     style="width:18px;height:18px;flex:none;margin:1px 0 0;accent-color:#16a34a">
+              <span>
+                <span style="font-weight:600;font-size:13px">Đang bật <span class="r" style="font-weight:400">(tự gửi vào mốc này)</span></span>
+                <span class="r" style="display:block;font-size:12px;margin-top:3px">Bỏ chọn để tạm tắt — giữ mốc nhưng không tự gửi.</span>
+              </span>
+            </label>
+          </div>
+        </div>
+        <div class="mf">
+          <button type="button" class="btn ghost" id="fee-f-delete" style="margin-right:auto;color:var(--red);border-color:#f0c9c9" onclick="deleteFeeSch()">🗑 Xoá mốc</button>
+          <button type="button" class="btn ghost" onclick="closeModal(this)">Huỷ</button>
+          <button type="submit" class="btn primary" id="fee-edit-submit">Lưu</button>
+        </div>
+      </form>
+      <form id="fee-delete-form" method="POST" action="" data-refetch="#zalo-body"
+            data-confirm="Xoá mốc nhắc học phí này?" style="display:none">
+        @csrf
+      </form>
+    </div>
+  </div>
+</div>
 
 {{-- ============ Trạng thái liên kết từng học sinh ============ --}}
 <div class="panel">

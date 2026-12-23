@@ -206,6 +206,57 @@ class Fees
     }
 
     /**
+     * Soạn nội dung tin NHẮC HỌC PHÍ hoàn chỉnh (dùng chung cho gửi thủ công + tự động):
+     *  - Chỉ liệt kê tháng ĐÃ CHỐT còn nợ; tháng hiện tại chỉ vào khi chốt sớm cuối tháng (tạm tính).
+     *  - Liệt kê các buổi học CHƯA diễn ra (không tính vào tổng), kèm link màn phụ huynh.
+     * Trả null khi không có gì để đòi (chưa tới kỳ) → không gửi.
+     */
+    public static function noticeMessage(Student $student): ?string
+    {
+        $notice = self::unpaidMonthsForNotice($student);
+        if (empty($notice['months'])) {
+            return null;
+        }
+
+        $lines = collect($notice['months'])
+            ->map(function ($m) {
+                if ($m['provisional']) {
+                    $mm = (int) explode('-', $m['ym'])[1];
+
+                    return '• ' . $m['label'] . ' (Tạm tính): ' . Money::vnd($m['owed'])
+                        . ' (sẽ được cập nhật sau các buổi học còn lại trong tháng ' . $mm . ')';
+                }
+
+                return '• ' . $m['label'] . ': ' . Money::vnd($m['owed']);
+            })
+            ->implode("\n");
+
+        $msg = '💰 Học phí của ' . $student->full_name
+            . "\n\nHọc phí các tháng chưa đóng:\n" . $lines
+            . "\nTổng cần đóng: " . Money::vnd($notice['total']);
+
+        if (collect($notice['months'])->contains('provisional', true) && ! empty($notice['pendingDetails'])) {
+            $msg .= "\n\n(*) Các buổi học CHƯA diễn ra trong tháng — CHƯA tính vào tổng cần đóng ở trên:";
+            foreach ($notice['pendingDetails'] as $p) {
+                $line = '• ' . $p->date->format('d/m') . ($p->time ? ' ' . $p->time : '');
+                if ($p->class !== '') {
+                    $line .= ' · ' . $p->class;
+                }
+                if ($p->price > 0) {
+                    $line .= ' (dự kiến ' . Money::vnd($p->price) . ')';
+                }
+                $msg .= "\n" . $line;
+            }
+            $msg .= "\nHọc phí chỉ tăng SAU KHI các buổi này được điểm danh.";
+        }
+
+        $msg .= "\n\n👉 Xem chi tiết học phí, điểm danh, nhận xét tại:\n"
+            . route('parent.info', $student->student_code);
+
+        return $msg;
+    }
+
+    /**
      * Danh sách tháng còn nợ để GỬI TIN NHẮC / hiển thị "cần đóng":
      *  - LOẠI tháng hiện tại khi còn đang diễn ra (chưa đến kỳ chốt).
      *  - Trong 2 ngày cuối tháng: đưa tháng hiện tại vào, gắn cờ `provisional`

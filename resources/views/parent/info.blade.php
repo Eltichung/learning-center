@@ -281,7 +281,7 @@
   .fm-card{background:#fff;border:1px solid var(--line);border-radius:11px;padding:10px 12px;margin-bottom:8px}
   .fm-head{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;background:none;border:0;padding:0;cursor:pointer;text-align:left}
   .fm-title{font-size:13.5px;font-weight:600;color:var(--ink)}
-  .fm-cur{font-size:10.5px;font-weight:600;color:var(--brand-ink);background:var(--brand-soft);padding:1px 7px;border-radius:20px;margin-left:6px}
+  .fm-cur{display:block;width:fit-content;font-size:10.5px;font-weight:600;color:var(--brand-ink);background:var(--brand-soft);padding:1px 7px;border-radius:20px;margin-top:3px;white-space:nowrap}
   .fm-right{display:flex;align-items:center;gap:8px}
   .fm-badge{font-size:11px;font-weight:600;padding:2px 9px;border-radius:20px;white-space:nowrap}
   .fm-badge.due{background:var(--red-soft);color:var(--red)}
