@@ -1553,11 +1553,8 @@ class TeacherController extends Controller
         $msg = 'Đã ghi nhận ' . \App\Support\Money::vnd($data['amount']) . ' từ ' . $student->full_name
             . ' · công nợ còn lại: ' . ($balance > 0 ? \App\Support\Money::vnd($balance) : 'đã đóng đủ ✓');
 
-        // Báo Zalo cho phụ huynh — chỉ gửi khi CÒN NỢ các tháng ĐÃ CHỐT
-        // (tháng đang diễn ra chưa tới kỳ đòi thì buildFeeNoticeMessage trả null → không bắn tin).
-        if ($balance > 0 && ($zaloMsg = $this->buildFeeNoticeMessage($student))) {
-            app(ZaloBot::class)->notifyStudent($student, $zaloMsg, 'payment');
-        }
+        // Không tự báo Zalo khi ghi nhận thu tiền — việc nhắc học phí do lịch tự động
+        // (Tự động nhắc học phí) đảm nhiệm theo mốc giáo viên cài.
 
         return $this->respondOk($request, $msg);
     }
@@ -2683,12 +2680,10 @@ class TeacherController extends Controller
     public function zaloSaveTypes(Request $request)
     {
         $request->validate([
-            'zalo_notify_payment' => ['nullable', 'boolean'],
             'zalo_notify_attendance' => ['nullable', 'boolean'],
             'zalo_notify_comment' => ['nullable', 'boolean'],
         ]);
         $this->owner()->update([
-            'zalo_notify_payment' => $request->boolean('zalo_notify_payment'),
             'zalo_notify_attendance' => $request->boolean('zalo_notify_attendance'),
             'zalo_notify_comment' => $request->boolean('zalo_notify_comment'),
         ]);

@@ -228,10 +228,27 @@
         if (!df.action) return;
         if (df.requestSubmit) df.requestSubmit(); else df.submit();
       };
-      // Nhập giờ kiểu 24h: tự chèn dấu ":" (vd "0830" -> "08:30")
-      window.feeSchTime = function (el) {
-        var d = el.value.replace(/\D/g, '').slice(0, 4);
-        el.value = d.length <= 2 ? d : d.slice(0, 2) + ':' + d.slice(2);
+      // Gộp 2 select giờ:phút -> ô ẩn send_time (dạng H:i)
+      window.feeSchSyncTime = function () {
+        document.getElementById('fee-f-time').value =
+          document.getElementById('fee-f-h').value + ':' + document.getElementById('fee-f-m').value;
+      };
+      // Đặt 2 select từ chuỗi "HH:MM" (chèn thêm option phút nếu giá trị lẻ, không chia hết 5)
+      window.feeSchSetTime = function (t) {
+        t = (t || '08:00').slice(0, 5);
+        var p = t.split(':');
+        var hh = (p[0] || '08').padStart(2, '0');
+        var mm = (p[1] || '00').padStart(2, '0');
+        var hSel = document.getElementById('fee-f-h');
+        var mSel = document.getElementById('fee-f-m');
+        hSel.value = hh;
+        if (![].some.call(mSel.options, function (o) { return o.value === mm; })) {
+          var opt = document.createElement('option');
+          opt.value = mm; opt.textContent = mm + ' phút';
+          mSel.appendChild(opt);
+        }
+        mSel.value = mm;
+        feeSchSyncTime();
       };
       window.editFeeSch = function (btn) {
         var f = document.getElementById('fee-edit-form');
@@ -239,7 +256,7 @@
         document.getElementById('fee-edit-title').textContent = 'Sửa mốc nhắc';
         document.getElementById('fee-edit-submit').textContent = 'Lưu thay đổi';
         document.getElementById('fee-f-day').value = btn.dataset.day || '';
-        document.getElementById('fee-f-time').value = btn.dataset.time || '';
+        feeSchSetTime(btn.dataset.time);
         document.getElementById('fee-f-enabled').checked = btn.dataset.enabled === '1';
         document.getElementById('fee-f-enabled-row').style.display = '';
         document.getElementById('fee-f-delete').style.display = '';
@@ -252,7 +269,7 @@
         document.getElementById('fee-edit-title').textContent = 'Thêm mốc nhắc';
         document.getElementById('fee-edit-submit').textContent = 'Thêm mốc';
         document.getElementById('fee-f-day').value = 5;
-        document.getElementById('fee-f-time').value = '08:00';
+        feeSchSetTime('08:00');
         document.getElementById('fee-f-enabled').checked = true;
         // Thêm mới: luôn bật, ẩn toggle + nút xoá.
         document.getElementById('fee-f-enabled-row').style.display = 'none';
@@ -274,9 +291,6 @@
   <div class="pb" style="padding:16px">
     <form method="POST" action="{{ route('teacher.settings.zalo.types', [], false) }}" data-refetch="#zalo-body">
       @csrf
-      <label style="display:flex;align-items:center;gap:8px;padding:7px 0;font-size:14px;cursor:pointer">
-        <input type="checkbox" name="zalo_notify_payment" value="1" @checked($me->zalo_notify_payment)> 💰 Báo khi ghi nhận học phí
-      </label>
       <label style="display:flex;align-items:center;gap:8px;padding:7px 0;font-size:14px;cursor:pointer">
         <input type="checkbox" name="zalo_notify_attendance" value="1" @checked($me->zalo_notify_attendance)> 🚫 Báo khi con vắng / nghỉ
       </label>
@@ -366,10 +380,21 @@
           </div>
           <div class="field">
             <label>Giờ gửi (24h) <span style="color:var(--red)">*</span></label>
-            <input type="text" name="send_time" id="fee-f-time" inputmode="numeric" maxlength="5" required
-                   pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="08:00" oninput="feeSchTime(this)"
-                   style="width:120px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;text-align:center;letter-spacing:1px;font-size:15px">
-            <div class="r" style="font-size:12px;margin-top:4px">VD 08:00 là 8 giờ sáng, 18:30 là 6 giờ 30 chiều.</div>
+            <div style="display:flex;align-items:center;gap:6px">
+              <select id="fee-f-h" onchange="feeSchSyncTime()" style="width:88px">
+                @for ($h = 0; $h < 24; $h++)
+                  <option value="{{ sprintf('%02d', $h) }}">{{ sprintf('%02d', $h) }} giờ</option>
+                @endfor
+              </select>
+              <span style="font-weight:700">:</span>
+              <select id="fee-f-m" onchange="feeSchSyncTime()" style="width:92px">
+                @for ($m = 0; $m < 60; $m++)
+                  <option value="{{ sprintf('%02d', $m) }}">{{ sprintf('%02d', $m) }} phút</option>
+                @endfor
+              </select>
+            </div>
+            <input type="hidden" name="send_time" id="fee-f-time" value="08:00">
+            <div class="r" style="font-size:12px;margin-top:4px">Giờ 24h: 08:00 là 8 giờ sáng, 18:30 là 6 giờ 30 chiều.</div>
           </div>
           {{-- Bật/tắt (chỉ khi sửa) — KHÔNG dùng .field để tránh input{width:100%} --}}
           <div id="fee-f-enabled-row" style="margin-bottom:4px">

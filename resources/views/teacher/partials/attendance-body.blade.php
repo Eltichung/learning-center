@@ -220,7 +220,7 @@
                     @if ($lg->action === 'reset')
                       gỡ {{ \App\Support\Money::vnd($lg->total_amount) }} khỏi công nợ
                     @else
-                      {{ $lg->present_count }} buổi · {{ \App\Support\Money::vnd($lg->total_amount) }}
+                      {{ $lg->attendedCount() }} có mặt · {{ $lg->absentCount() }} vắng · {{ \App\Support\Money::vnd($lg->total_amount) }}
                     @endif
                     {{ $lg->user?->name ? ' · ' . $lg->user->name : '' }}
                   </div>
