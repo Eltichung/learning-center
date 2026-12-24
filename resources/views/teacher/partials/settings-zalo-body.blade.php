@@ -363,7 +363,6 @@
 
     <div class="r" style="font-size:11.5px;margin-top:12px;line-height:1.6">
       ⚠️ Ngày 29–31 ở tháng ngắn sẽ tự lùi về ngày cuối tháng. Mỗi mốc gửi tối đa 1 lần/ngày.
-      Lưu ý: tự gửi cần quản trị bật lịch chạy nền trên máy chủ (cron).
     </div>
 
     {{-- ===== Popup thêm / sửa mốc ===== --}}
