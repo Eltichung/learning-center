@@ -110,6 +110,8 @@ class AuthController extends Controller
         Auth::login($user);
         $request->session()->regenerate();
 
+        app(\App\Services\TelegramNotifier::class)->newUser($user);
+
         return $this->respondOk($request, 'Đăng ký thành công', route('teacher.dashboard'));
     }
 

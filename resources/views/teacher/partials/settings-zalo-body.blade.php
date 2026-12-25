@@ -136,7 +136,7 @@
         <div class="mb">
           <div class="field">
             <label>Tên bot <span class="r" style="font-weight:400">(để quản lý)</span></label>
-            <input type="text" name="name" id="bot-f-name" maxlength="120" placeholder="VD: Bot lớp Cô Trang" autocomplete="off"
+            <input type="text" name="name" id="bot-f-name" maxlength="120" placeholder="VD: Bot lớp Toán 9" autocomplete="off"
                    style="width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px">
           </div>
           <div class="field">

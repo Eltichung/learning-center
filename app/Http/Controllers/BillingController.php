@@ -72,6 +72,8 @@ class BillingController extends Controller
         }
         $order->update(['notified_at' => now()]);
 
+        app(\App\Services\TelegramNotifier::class)->paymentNotified($order);
+
         return $this->respondOk($request, 'Đã ghi nhận. Admin sẽ duyệt trong 24h.', route('billing.index'));
     }
 

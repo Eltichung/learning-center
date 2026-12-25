@@ -33,7 +33,7 @@ class FeedbackController extends Controller
         ]);
 
         $u = $request->user();
-        Feedback::create([
+        $fb = Feedback::create([
             'user_id'  => $u->id,
             'name'     => $u->name,
             'email'    => $u->email,
@@ -42,6 +42,8 @@ class FeedbackController extends Controller
             'content'  => $data['content'],
             'status'   => 'new',
         ]);
+
+        app(\App\Services\TelegramNotifier::class)->feedback($fb);
 
         return $this->respondOk($request, 'Cảm ơn bạn đã góp ý! Đội ngũ sẽ xem và phản hồi sớm.');
     }

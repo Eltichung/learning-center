@@ -26,9 +26,9 @@ class DemoSeeder extends Seeder
         $pro = Plan::create(['name' => 'Pro', 'price' => 149000,
             'limits' => ['max_classes' => null, 'max_students' => null]]);
 
-        /* ============ Giáo viên demo: Cô Trang ============ */
+        /* ============ Giáo viên demo ============ */
         $teacher = User::create([
-            'name' => 'Cô Trang',
+            'name' => 'Giáo Viên',
             'email' => 'ninhtrang@gmail.com',
             'phone' => '0865800612',
             'password' => Hash::make('trangvachung'),
@@ -150,7 +150,7 @@ class DemoSeeder extends Seeder
         // --- Học sinh tạo hàng loạt cho đủ sĩ số mỗi lớp ---
         $ho = ['Nguyễn', 'Trần', 'Lê', 'Phạm', 'Hoàng', 'Phan', 'Vũ', 'Đặng', 'Bùi', 'Đỗ', 'Hồ', 'Ngô', 'Dương', 'Lý'];
         $dem = ['Văn', 'Thị', 'Gia', 'Minh', 'Khánh', 'Hoài', 'Thuỳ', 'Đăng', 'Kim', 'Thái', 'Bảo', 'Ngọc', 'Quốc', 'Hữu'];
-        $ten = ['Bình', 'Châu', 'Dũng', 'Giang', 'Hà', 'Khoa', 'Lan', 'Mai', 'Nam', 'Oanh', 'Phúc', 'Quân', 'Sơn', 'Trang', 'Uyên', 'Vy', 'Yến', 'Khôi', 'Ngân', 'Thư', 'Linh', 'Quỳnh', 'Đạt', 'Tú'];
+        $ten = ['Bình', 'Châu', 'Dũng', 'Giang', 'Hà', 'Khoa', 'Lan', 'Mai', 'Nam', 'Oanh', 'Phúc', 'Quân', 'Sơn', 'Hân', 'Uyên', 'Vy', 'Yến', 'Khôi', 'Ngân', 'Thư', 'Linh', 'Quỳnh', 'Đạt', 'Tú'];
         $gi = 0;
 
         $fillClass = function (string $classKey, int $count, int $price) use (&$gi, $ho, $dem, $ten, $classes, $makeStudent, $enroll, &$debtTargets, &$enrollPrice) {

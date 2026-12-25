@@ -47,4 +47,11 @@ return [
         'timeout' => (int) env('ZALO_BOT_TIMEOUT', 8),
     ],
 
+    // Telegram — 1 bot báo cho admin: đăng ký mới, nạp tiền, góp ý.
+    'telegram' => [
+        'admin_bot_token' => env('TELEGRAM_ADMIN_BOT_TOKEN'),
+        'admin_chat_id' => env('TELEGRAM_ADMIN_CHAT_ID'),
+        'timeout' => (int) env('TELEGRAM_TIMEOUT', 8),
+    ],
+
 ];
