@@ -47,6 +47,10 @@
       Đã có tài khoản?
       <a href="{{ route('teacher.login') }}" style="color:var(--brand);font-weight:700;text-decoration:none">Đăng nhập</a>
     </div>
+    <div style="text-align:center;margin-top:8px;font-size:12.5px;color:var(--muted)">
+      💬 Cần hỗ trợ? Zalo
+      <a href="https://zalo.me/0898181201" target="_blank" rel="noopener" style="color:var(--brand);font-weight:700;text-decoration:none">0898 181 201</a>
+    </div>
   </form>
 </div>
 @endsection
